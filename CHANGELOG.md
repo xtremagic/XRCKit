@@ -31,6 +31,11 @@ All notable changes to XRCKit are documented here. The format follows
   and a tap once it can't be the start of a double tap (350 ms, provisional); `.immediate` delivers taps as
   the remote reports them. Remotes that report exclusive gestures (protocol 2.2, Capabilities bit 12) are
   not delayed.
+- Screen text: `XRCScreenText` (printable ASCII, line breaks and card suits, checked and never altered;
+  49 bytes), `XRCCardSuit`, `showText(_:)`, `clearScreen()` and `lastScreenText`. Texts are written at least
+  200 ms apart and not during a vibration requested through XRCKit; a waiting text replaced by a newer one
+  throws `XRCError.superseded`.
+- `XRCError.superseded`.
 - `Examples/XRCDemo`, an iOS example app that uses XRCKit's public API only.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API).
 

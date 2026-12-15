@@ -59,6 +59,12 @@ what the connected remote offers; a feature it lacks is refused with ``XRCError/
 - ``XRCTapMode``
 - ``XRCVibration``
 
+### Screen
+
+- <doc:UsingTheScreen>
+- ``XRCScreenText``
+- ``XRCCardSuit``
+
 ### Errors
 
 - ``XRCError``

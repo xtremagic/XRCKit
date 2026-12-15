@@ -45,6 +45,8 @@ guarantees below, and that firmware accepts unsigned firmware updates.
 | Name | `XRC` for every remote | `XRC-` and four characters, different for each remote |
 | Pointing at a remote before connecting (``XRCNearbyRemote/isButtonHeld``) | No | Yes |
 | ``XRCRemote/identify()`` | Yes: name on screen, three pulses | Yes, the same way |
+| Screen text (``XRCRemote/showText(_:)``) | Yes; drawn after a vibration ends; a flooded remote can drop a command without reporting it | Yes |
+| What the screen shows | Never reported | Never reported |
 
 XRCKit never makes up what a firmware doesn't report: no time, no sequence number, no initial state.
 

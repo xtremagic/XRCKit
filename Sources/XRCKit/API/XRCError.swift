@@ -27,6 +27,8 @@ public enum XRCError: Error, Hashable, Sendable, CustomStringConvertible {
     case incompatibleFirmware
     /// The remote is already doing this (for example, a vibration is playing).
     case busy
+    /// A newer request replaced this one before it was sent (see ``XRCRemote/showText(_:)``).
+    case superseded
     /// A value is out of range.
     case invalidArgument(String)
     /// Bluetooth communication failed.
@@ -45,6 +47,7 @@ public enum XRCError: Error, Hashable, Sendable, CustomStringConvertible {
         case .unsupported(let feature): "The remote doesn't support this feature (\(feature))."
         case .incompatibleFirmware: "The remote's firmware isn't supported by this version of XRCKit."
         case .busy: "The remote is busy."
+        case .superseded: "A newer request replaced this one."
         case .invalidArgument(let detail): "Invalid argument: \(detail)"
         case .communicationFailed(let detail): "Bluetooth communication failed: \(detail)"
         }

@@ -37,6 +37,9 @@ public final class XRCRemote {
     /// True from the moment the remote accepts a vibration until its requested duration has elapsed.
     /// XRCKit estimates the end.
     public private(set) var isVibrating = false
+    /// The last text the remote accepted on the current connection, `nil` before the first one and after a
+    /// disconnection. The remote never reports what its screen shows: see <doc:UsingTheScreen>.
+    public internal(set) var lastScreenText: XRCScreenText?
     /// Why and when the latest connection ended; `nil` if no connection has ended yet.
     public private(set) var lastDisconnection: XRCDisconnection?
 
@@ -95,6 +98,19 @@ public final class XRCRemote {
     /// Counts screen writes, so that identify() clears only its own text.
     /// Writes to the screen text, by identify() and by maintenance; lets identify() clear only its own text.
     @ObservationIgnored var screenWrites = 0
+    /// The shortest time between two screen texts.
+    @ObservationIgnored package var screenTextInterval: Duration = .milliseconds(200)
+    @ObservationIgnored private var screenPending: ScreenRequest?
+    @ObservationIgnored private var screenPump: Task<Void, Never>?
+    @ObservationIgnored private var screenPumpToken: UUID?
+    @ObservationIgnored private var screenNextWrite: ContinuousClock.Instant?
+
+    private struct ScreenRequest {
+        let id: UUID
+        let text: XRCScreenText
+        let epoch: Int
+        let continuation: CheckedContinuation<Result<Void, XRCError>, Never>
+    }
     /// Set when XRCKit itself drops a connection it couldn't prepare.
     @ObservationIgnored private var droppedAfterPreparationFailure = false
 
@@ -313,6 +329,8 @@ public final class XRCRemote {
         let current = try readyLink(for: .vibration)
         try await backend.central.write(vibration.encoded, to: GATT.freeHaptic, on: current.id)
         guard epoch == current.epoch else { return }
+        // Firmware 2.1.x doesn't process its queue while it vibrates: a text sent meanwhile could be dropped.
+        delayScreenWrites(by: vibration.duration)
         isVibrating = true
         vibrationTimer?.cancel()
         let token = current.epoch
@@ -336,7 +354,12 @@ public final class XRCRemote {
         if current.capabilities.supports(.screenText), let name = selection?.name {
             screenWrites += 1
             let shown = screenWrites
-            try await central.write(ScreenTextCodec.plain(name), to: GATT.screenText, on: current.id)
+            let data = ScreenTextCodec.plain(name)
+            try await central.write(data, to: GATT.screenText, on: current.id)
+            if epoch == current.epoch {
+                lastScreenText = XRCScreenText(plain: data)
+                delayScreenWrites(by: screenTextInterval)
+            }
             // Scheduled before the pulses, so that a failed pulse doesn't leave the name on the screen.
             scheduleIdentifyClear(epoch: current.epoch, shown: shown)
         }
@@ -348,6 +371,7 @@ public final class XRCRemote {
                 if maintenance?.isOpen == true { throw .busy }
             }
             try await central.write(pulse, to: GATT.freeHaptic, on: current.id)
+            if epoch == current.epoch { delayScreenWrites(by: .milliseconds(100)) }
         }
     }
 
@@ -356,10 +380,127 @@ public final class XRCRemote {
         Task { [weak self] in
             try? await Task.sleep(for: delay)
             // Only if the same connection is up, no maintenance is in progress, and nothing else was written
-            // to the screen meanwhile.
-            guard let self, self.epoch == token, self.screenWrites == shown, self.maintenance?.isOpen != true,
-                  let link = self.link else { return }
-            try? await self.backend.central.write(ScreenTextCodec.blank, to: GATT.screenText, on: link.id)
+            // to the screen meanwhile or is waiting to be.
+            guard let self, self.epoch == token, self.screenWrites == shown, self.screenPending == nil,
+                  self.maintenance?.isOpen != true, let link = self.link else { return }
+            do {
+                try await self.backend.central.write(ScreenTextCodec.blank, to: GATT.screenText, on: link.id)
+                if self.epoch == token, self.screenWrites == shown {
+                    self.lastScreenText = .blank
+                    self.delayScreenWrites(by: self.screenTextInterval)
+                }
+            } catch {}
+        }
+    }
+
+    // MARK: Screen
+
+    /// Shows a text on the remote's screen, in place of what it showed.
+    ///
+    /// Returns once the remote has accepted the text, which then becomes ``lastScreenText``. The remote
+    /// never reports what its screen shows: see <doc:UsingTheScreen>.
+    ///
+    /// Texts are written at least 200 ms apart, and not while a vibration requested through XRCKit plays.
+    /// When a text is still waiting for its turn as a newer one arrives, the newer one replaces it, and the
+    /// waiting call throws ``XRCError/superseded``.
+    /// - Throws: ``XRCError/superseded``; ``XRCError/notConnected`` if the connection ends before the text is
+    ///   written; ``XRCError/cancelled`` if the calling task is cancelled while the text waits;
+    ///   ``XRCError/unsupported(_:)`` for a remote without a screen; ``XRCError/incompatibleFirmware``,
+    ///   ``XRCError/busy``, or ``XRCError/communicationFailed(_:)``.
+    public func showText(_ text: XRCScreenText) async throws(XRCError) {
+        let current = try readyLink(for: .screenText)
+        let id = UUID()
+        let result: Result<Void, XRCError> = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: .failure(.cancelled))
+                    return
+                }
+                screenPending?.continuation.resume(returning: .failure(.superseded))
+                screenPending = ScreenRequest(id: id, text: text, epoch: current.epoch, continuation: continuation)
+                startScreenPump()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelScreenRequest(id) }
+        }
+        try result.get()
+    }
+
+    /// Clears the remote's screen: shows ``XRCScreenText/blank``.
+    /// - Throws: like ``showText(_:)``.
+    public func clearScreen() async throws(XRCError) {
+        try await showText(.blank)
+    }
+
+    private func cancelScreenRequest(_ id: UUID) {
+        guard let pending = screenPending, pending.id == id else { return }
+        screenPending = nil
+        pending.continuation.resume(returning: .failure(.cancelled))
+    }
+
+    private func startScreenPump() {
+        guard screenPump == nil else { return }
+        let token = UUID()
+        screenPumpToken = token
+        screenPump = Task { [weak self] in await self?.runScreenPump(token) }
+    }
+
+    /// Writes the waiting text, one at a time and `screenTextInterval` apart, until none is waiting.
+    private func runScreenPump(_ token: UUID) async {
+        defer {
+            if screenPumpToken == token {
+                screenPump = nil
+                screenPumpToken = nil
+            }
+        }
+        while !Task.isCancelled, screenPending != nil {
+            // Again after each wait: a vibration may have pushed the time back meanwhile.
+            while let next = screenNextWrite, backend.clock.now < next {
+                do { try await backend.clock.sleep(until: next) } catch { return }
+            }
+            guard !Task.isCancelled, let request = screenPending else { return }
+            screenPending = nil
+            guard request.epoch == epoch, let link, link.isReady else {
+                request.continuation.resume(returning: .failure(.notConnected))
+                continue
+            }
+            if maintenance?.isOpen == true {
+                request.continuation.resume(returning: .failure(.busy))
+                continue
+            }
+            screenWrites += 1
+            let result: Result<Void, XRCError>
+            do {
+                try await backend.central.write(request.text.encoded, to: GATT.screenText, on: link.id)
+                result = .success(())
+            } catch {
+                result = .failure(error)
+            }
+            if request.epoch == epoch {
+                delayScreenWrites(by: screenTextInterval)
+                if case .success = result { lastScreenText = request.text }
+            }
+            request.continuation.resume(returning: result)
+        }
+    }
+
+    /// No screen text is written before `duration` from now (or later, if already so).
+    private func delayScreenWrites(by duration: Duration) {
+        let end = backend.clock.now + duration
+        if let next = screenNextWrite, next >= end { return }
+        screenNextWrite = end
+    }
+
+    /// Ends the screen requests of a connection that ended.
+    private func endScreenRequests() {
+        screenPump?.cancel()
+        screenPump = nil
+        screenPumpToken = nil
+        screenNextWrite = nil
+        lastScreenText = nil
+        if let pending = screenPending {
+            screenPending = nil
+            pending.continuation.resume(returning: .failure(.notConnected))
         }
     }
 
@@ -474,6 +615,7 @@ public final class XRCRemote {
         maintenance?.close()
         maintenance = nil
         hub.connectionEnded()
+        endScreenRequests()
     }
 
     // MARK: Bluetooth events

@@ -48,6 +48,27 @@ public enum PublicUsage {
         }
     }
 
+    /// A card on the remote's screen, built from the app's own model.
+    public static func show(rank: String, of suit: XRCCardSuit, on remote: XRCRemote) async -> String? {
+        do {
+            try await remote.showText(XRCScreenText([.text(rank), .suit(suit)]))
+            return nil
+        } catch .superseded {
+            return nil
+        } catch {
+            return message(for: error)
+        }
+    }
+
+    public static func describe(_ element: XRCScreenText.Element) -> String {
+        switch element {
+        case .text(let string): string
+        case .suit(let suit): suit.description
+        case .lineBreak: "line break"
+        @unknown default: "?"
+        }
+    }
+
     public static func makeRemote() -> XRCRemote {
         var configuration = XRCConfiguration()
         configuration.selectionMode = .coreBluetooth

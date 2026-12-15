@@ -72,7 +72,10 @@ public final class XRCMaintenanceSession {
 
     public func write(_ data: Data, to characteristic: UUID) async throws(XRCError) {
         let (remote, id, _) = try current(requiring: characteristic)
-        if characteristic == GATT.screenText { remote.screenWrites += 1 }
+        if characteristic == GATT.screenText {
+            remote.screenWrites += 1
+            remote.lastScreenText = nil
+        }
         try await remote.backend.central.write(data, to: characteristic, on: id)
     }
 
