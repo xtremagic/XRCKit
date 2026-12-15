@@ -47,3 +47,33 @@ struct EventLogTests {
         #expect(Duration.milliseconds(1499).milliseconds == 1499)
     }
 }
+
+@MainActor
+struct ScreenDraftTests {
+    @Test func draftIsCheckedNotAltered() {
+        let model = DemoModel()
+        model.screenDraft = "A"
+        model.insertSuit(.hearts)
+        model.insertLineBreak()
+        model.screenDraft += "10"
+        model.insertSuit(.clubs)
+        #expect(model.screenDraft == "A♥\n10♣")
+        #expect(model.draftScreenText?.byteCount == 10)
+        #expect(model.draftProblem == nil)
+
+        model.screenDraft = "Café"
+        #expect(model.draftScreenText == nil)
+        #expect(model.draftProblem?.contains("é") == true)
+        #expect(model.screenDraft == "Café")
+    }
+
+    @Test func textWithoutARemoteIsLoggedAsFailed() async {
+        let model = DemoModel()
+        model.screenDraft = "7♦"
+        await model.showDraft()
+        #expect(model.requestedScreenText?.description == "7♦")
+        #expect(model.log.entries.last?.title == "Text failed")
+        #expect(model.log.entries.last?.details.first == "\u{201C}7♦\u{201D}")
+        #expect(model.commandError != nil)
+    }
+}

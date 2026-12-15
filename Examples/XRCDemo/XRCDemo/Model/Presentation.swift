@@ -159,6 +159,13 @@ extension XRCEvent.Kind {
     }
 }
 
+extension XRCScreenText {
+    /// The text in quotes, line breaks shown as ⏎, for the log.
+    var logDescription: String {
+        isBlank ? "(blank)" : "\u{201C}" + description.replacingOccurrences(of: "\n", with: "⏎") + "\u{201D}"
+    }
+}
+
 extension XRCVibration.Strength {
     var title: String {
         switch self {

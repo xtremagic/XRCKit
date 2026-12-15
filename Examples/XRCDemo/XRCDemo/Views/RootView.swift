@@ -12,6 +12,9 @@ struct RootView: View {
             Tab("Live Events", systemImage: "hand.tap") {
                 LiveEventsScreen(model: model)
             }
+            Tab("Screen", systemImage: "text.rectangle") {
+                ScreenTextScreen(model: model)
+            }
             Tab("Log", systemImage: "list.bullet.rectangle") {
                 LogScreen(model: model)
             }

@@ -33,6 +33,7 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | --- | --- | --- |
 | Remote | Bluetooth state, Choose Remote…, Connect, Disconnect, Forget, firmware version and support, capabilities, vibration, Identify Remote | `availability`, `select()`, `start()`, `disconnect()`, `forget()`, `connectionState`, `selection`, `device`, `lastDisconnection`, `vibrate(_:)`, `identify()`, `isVibrating` |
 | Live Events | The button (pressed, released or unknown), the magnet, taps and double taps, a counter per event; the tap mode (Exclusive or Immediate) | `isButtonPressed`, `isMagnetDetected`, `events(maximumAge:taps:)`, `XRCTapMode` |
+| Screen | A text with card suits and line breaks, its size, an approximate preview, Show on Remote, Clear Screen, Live Updates; what was requested, what the remote accepted, and that the actual screen isn't reported | `XRCScreenText`, `XRCCardSuit`, `showText(_:)`, `clearScreen()`, `lastScreenText`, `XRCError.superseded` |
 | Log | Events and state changes, newest first; copy, share, clear; the last 500 entries | `XRCEvent.receivedAt`, `occurredAt`, `sequence` |
 
 - **Selection** uses AccessorySetupKit (`NSAccessorySetupKitSupports` and `NSAccessorySetupBluetoothServices`
@@ -50,6 +51,10 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
   default: one event per gesture, a tap delivered about 350 ms after its reception) and `.immediate` (taps
   as the remote reports them). The change is logged, and each tap or double tap in the log says how long
   after its reception it was delivered, to compare the modes.
+- **Requested is not shown.** The Screen tab separates the text XRCDemo asked for, the text the remote
+  accepted (`lastScreenText`), and the actual screen, which the remote never reports. A text that XRCKit
+  can't draw is refused with XRCKit's explanation, never altered. With Live Updates, texts typed faster
+  than XRCKit sends them are logged as superseded.
 - **No background mode.** While XRCDemo is suspended (in the background, iPhone locked), it receives nothing.
   If the system holds the remote's notifications and delivers them when the app resumes, their reception
   time is the time of that delivery, not of the press. See XRCKit's *Events and timing*.
@@ -64,4 +69,4 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | `XRCDemo/Model/Presentation.swift` | Titles, symbols and colours for XRCKit's values |
 | `XRCDemo/Views/` | One file per tab, plus shared components |
 | `Config/` | `XRCDemo.xcconfig` (shared settings), `Info.plist` (AccessorySetupKit keys) |
-| `XRCDemoTests/` | Tests of the event log and of the tap mode setting |
+| `XRCDemoTests/` | Tests of the event log, the tap mode setting and the screen text editor |

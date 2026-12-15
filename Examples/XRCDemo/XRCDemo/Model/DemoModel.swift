@@ -25,6 +25,23 @@ final class DemoModel {
         }
     }
 
+    /// The text typed for the remote's screen.
+    var screenDraft = "" {
+        didSet {
+            guard screenDraft != oldValue, liveScreenUpdates, draftScreenText != nil, canShowText else { return }
+            Task { await showDraft() }
+        }
+    }
+    /// Sends the draft at every change, and once when turned on.
+    var liveScreenUpdates = false {
+        didSet {
+            guard liveScreenUpdates, !oldValue, draftScreenText != nil, canShowText else { return }
+            Task { await showDraft() }
+        }
+    }
+    /// The last text XRCDemo asked the remote to show.
+    private(set) var requestedScreenText: XRCScreenText?
+
     var vibrationStrength: XRCVibration.Strength = .medium
     /// Milliseconds, a multiple of 20.
     var vibrationDuration: Double = 200
@@ -126,6 +143,58 @@ final class DemoModel {
             log.append(.command, "Identify accepted")
         } catch {
             fail("Identify failed", error)
+        }
+    }
+
+    // MARK: Screen
+
+    /// The draft as a screen text, or nil if the remote can't draw it (see ``draftProblem``).
+    var draftScreenText: XRCScreenText? { try? XRCScreenText(screenDraft) }
+
+    /// Why the draft can't be sent, in XRCKit's words.
+    var draftProblem: String? {
+        do throws(XRCError) {
+            _ = try XRCScreenText(screenDraft)
+            return nil
+        } catch .invalidArgument(let detail) {
+            return detail.prefix(1).uppercased() + detail.dropFirst() + "."
+        } catch {
+            return error.description
+        }
+    }
+
+    func insertSuit(_ suit: XRCCardSuit) { screenDraft.append(suit.symbol) }
+    func insertLineBreak() { screenDraft.append("\n") }
+
+    /// Connected to a remote with a screen.
+    var canShowText: Bool {
+        remote.connectionState == .connected && remote.device?.capabilities.supports(.screenText) == true
+    }
+
+    func showDraft() async {
+        guard let text = draftScreenText else { return }
+        await show(text)
+    }
+
+    func clearScreen() async {
+        await show(.blank)
+    }
+
+    /// One path for every text, so that the log tells how each request ended.
+    private func show(_ text: XRCScreenText) async {
+        commandError = nil
+        requestedScreenText = text
+        let started = ContinuousClock.now
+        let summary = [text.logDescription, "\(text.byteCount) bytes"]
+        do throws(XRCError) {
+            try await remote.showText(text)
+            let elapsed = (ContinuousClock.now - started).milliseconds
+            log.append(.command, text.isBlank ? "Screen cleared" : "Text accepted",
+                       details: summary + ["accepted after \(elapsed) ms"])
+        } catch .superseded {
+            log.append(.command, "Text superseded", details: summary + ["a newer text replaced it before it was sent"])
+        } catch {
+            fail(text.isBlank ? "Clearing the screen failed" : "Text failed", error, details: summary)
         }
     }
 
