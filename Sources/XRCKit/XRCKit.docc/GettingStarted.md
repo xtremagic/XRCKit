@@ -1,0 +1,119 @@
+# Getting Started
+
+Set up your app, let the user choose a remote, and react to its button.
+
+## Declare Bluetooth use
+
+XRCKit picks a selection mode from your app's Info.plist (see <doc:ChoosingARemote>).
+
+**To use the system accessory picker** (AccessorySetupKit, recommended when your app uses no other
+Bluetooth device), add:
+
+```xml
+<key>NSAccessorySetupKitSupports</key>
+<array>
+    <string>Bluetooth</string>
+</array>
+<key>NSAccessorySetupBluetoothServices</key>
+<array>
+    <string>C03F7B7D-8435-4E73-9C74-324EA16AC520</string>
+</array>
+```
+
+Once an app declares `NSAccessorySetupKitSupports`, Core Bluetooth only sees the accessories the user
+chose in the picker: this mode doesn't suit an app that also scans for other Bluetooth devices.
+
+**To show your own list of nearby remotes** (Core Bluetooth), add a usage description; the system shows it
+the first time XRCKit uses Bluetooth:
+
+```xml
+<key>NSBluetoothAlwaysUsageDescription</key>
+<string>Connects to your XRC remote.</string>
+```
+
+## Create the remote
+
+Create one ``XRCRemote`` and keep it, for example in your app's state:
+
+```swift
+@State private var remote = XRCRemote()
+```
+
+Creating it has no effect on Bluetooth. Call ``XRCRemote/start()`` when your app is ready to use the
+remote: XRCKit then reconnects to the remote the user chose earlier, if there is one, and keeps
+reconnecting to it when it comes back in range. Without a selection, `start()` does nothing visible.
+
+## Let the user choose a remote
+
+With the system picker:
+
+```swift
+Button("Choose a remote") {
+    Task {
+        do throws(XRCError) {
+            try await remote.select()
+        } catch .selectionCancelled {
+            // The user closed the picker; the previous selection, if any, is kept.
+        } catch {
+            print(error)
+        }
+    }
+}
+```
+
+With your own list, see <doc:ChoosingARemote>.
+
+## Show the state
+
+``XRCRemote`` is `@Observable`:
+
+```swift
+switch remote.connectionState {
+case .connected: Text("Connected to \(remote.selection?.name ?? "")")
+case .connecting, .waitingForRemote: Text("Looking for your remote…")
+default: Text("No remote")
+}
+```
+
+``XRCConnectionState`` may gain cases in later versions: a `switch` over it needs a `default` case, or
+`@unknown default` if you list every case. The same applies to ``XRCEvent`` and ``XRCError``.
+
+## React to the button
+
+Each call to ``XRCRemote/events(maximumAge:)`` returns its own stream; consume it in a task tied to the
+view or object that needs it:
+
+```swift
+.task {
+    for await event in remote.events() {
+        switch event {
+        case .buttonPressed: next()
+        case .buttonReleased: break
+        @unknown default: break
+        }
+    }
+}
+```
+
+## Make it vibrate
+
+```swift
+try await remote.vibrate()                                            // medium, 200 ms
+try await remote.vibrate(.short)
+try await remote.vibrate(XRCVibration(strength: .strong, duration: .milliseconds(400)))
+```
+
+Commands throw ``XRCError``: for example ``XRCError/notConnected`` while the remote is away, or
+``XRCError/busy`` if a vibration is already playing.
+
+## Disconnect and forget
+
+- ``XRCRemote/disconnect()`` disconnects and stops reconnecting, but keeps the selection.
+- ``XRCRemote/forget()`` disconnects and forgets the remote. With the system picker, the remote is also
+  removed from the system's accessories.
+
+## UIKit
+
+``XRCRemote`` uses the Observation framework, which UIKit can track too (for example with
+`withObservationTracking`). Consume events in a `Task` that you cancel when the view controller goes
+away.

@@ -1,0 +1,52 @@
+# ``XRCKit``
+
+Use an XRC Bluetooth LE remote in your app: choose it, stay connected, receive button presses and make it
+vibrate.
+
+## Overview
+
+``XRCRemote`` represents the remote the user chose and its connection. Create one, keep it for as long as
+your app needs the remote, and observe its properties from SwiftUI or UIKit.
+
+XRCKit follows a few rules you can rely on:
+
+- Nothing happens until you ask: creating an ``XRCRemote`` doesn't use Bluetooth or show a permission
+  prompt.
+- The user always chooses the remote explicitly. XRCKit never connects to a remote the user didn't choose,
+  and never switches to another remote while the chosen one is away.
+- After a voluntary ``XRCRemote/disconnect()``, XRCKit doesn't reconnect until you call
+  ``XRCRemote/start()`` again.
+- An event is delivered once, in order, and never replayed after a reconnection.
+
+XRCKit requires remotes running firmware 2.2 or later. With older firmware it connects, sets
+``XRCRemote/isFirmwareUpdateRequired``, and refuses commands with ``XRCError/firmwareUpdateRequired``.
+
+## Topics
+
+### Essentials
+
+- <doc:GettingStarted>
+- <doc:ChoosingARemote>
+- ``XRCRemote``
+- ``XRCConfiguration``
+
+### Selection
+
+- ``XRCSelectionMode``
+- ``XRCRemoteIdentity``
+- ``XRCNearbyRemote``
+
+### State
+
+- ``XRCAvailability``
+- ``XRCConnectionState``
+
+### Events and commands
+
+- <doc:EventsAndTiming>
+- ``XRCEvent``
+- ``XRCVibration``
+
+### Errors
+
+- ``XRCError``
