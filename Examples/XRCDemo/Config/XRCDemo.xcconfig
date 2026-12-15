@@ -1,0 +1,16 @@
+// Build settings of XRCDemo shared by Debug and Release.
+//
+// Signing: to run XRCDemo on a device, create Signing.local.xcconfig next to this file (Git ignores it),
+// for example:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//     XRCDEMO_BUNDLE_IDENTIFIER = com.yourcompany.XRCDemo
+//
+// The Simulator needs no signing settings.
+
+XRCDEMO_BUNDLE_IDENTIFIER = com.example.XRCDemo
+PRODUCT_BUNDLE_IDENTIFIER = $(XRCDEMO_BUNDLE_IDENTIFIER)
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+#include? "Signing.local.xcconfig"

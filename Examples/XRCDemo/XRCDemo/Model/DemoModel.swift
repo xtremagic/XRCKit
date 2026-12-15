@@ -1,0 +1,235 @@
+import Foundation
+import Observation
+import XRCKit
+
+/// The demo's state: one ``XRCRemote``, counters and the log. Everything Bluetooth goes through
+/// XRCKit's public API.
+@MainActor
+@Observable
+final class DemoModel {
+    let remote: XRCRemote
+    let log: EventLog
+
+    /// Events received per kind, since launch or the last reset.
+    private(set) var counts: [XRCEvent.Kind: Int] = [:]
+    private(set) var totalEvents = 0
+    /// Changes at every event of a kind: lets views animate each event.
+    private(set) var pulses: [XRCEvent.Kind: Int] = [:]
+
+    var vibrationStrength: XRCVibration.Strength = .medium
+    /// Milliseconds, a multiple of 20.
+    var vibrationDuration: Double = 200
+    private(set) var isSelecting = false
+    private(set) var isIdentifying = false
+    /// The last command error, shown until the next command.
+    private(set) var commandError: String?
+
+    @ObservationIgnored private var observed = ObservedState()
+
+    init(remote: XRCRemote = XRCRemote(), log: EventLog = EventLog()) {
+        self.remote = remote
+        self.log = log
+        // Creating the remote doesn't use Bluetooth: nothing is connected until the user asks.
+        observed = ObservedState(remote)
+        if let selection = remote.selection {
+            log.append(.app, "XRCDemo started", details: ["Remembered remote: \(selection.name)", "Not connected until you tap Connect"])
+        } else {
+            log.append(.app, "XRCDemo started", details: ["No remote chosen"])
+        }
+        trackState()
+        Task { [weak self, remote] in
+            // maximumAge nil: this test app shows every event, with the delay it reached the app.
+            for await event in remote.events(maximumAge: nil) {
+                self?.received(event)
+            }
+        }
+    }
+
+    // MARK: Connection
+
+    func chooseRemote() async {
+        guard !isSelecting else { return }
+        isSelecting = true
+        defer { isSelecting = false }
+        commandError = nil
+        do throws(XRCError) {
+            let identity = try await remote.select()
+            log.append(.connection, "Remote chosen", details: [identity.name])
+        } catch .selectionCancelled {
+            log.append(.connection, "Remote choice cancelled")
+        } catch {
+            fail("Choosing a remote failed", error)
+        }
+    }
+
+    func connect() {
+        commandError = nil
+        log.append(.connection, "Connect requested")
+        remote.start()
+    }
+
+    func disconnect() {
+        commandError = nil
+        log.append(.connection, "Disconnect requested")
+        remote.disconnect()
+    }
+
+    func forget() {
+        commandError = nil
+        let name = remote.selection?.name ?? "remote"
+        log.append(.connection, "Forget requested", details: [name])
+        remote.forget()
+    }
+
+    // MARK: Commands
+
+    var vibration: XRCVibration? {
+        try? XRCVibration(strength: vibrationStrength, duration: .milliseconds(Int(vibrationDuration)))
+    }
+
+    func vibrate() async {
+        guard let vibration else { return }
+        commandError = nil
+        let summary = "\(vibration.strength.title), \(vibration.duration.milliseconds) ms"
+        do throws(XRCError) {
+            try await remote.vibrate(vibration)
+            log.append(.command, "Vibration accepted", details: [summary])
+        } catch {
+            fail("Vibration failed", error, details: [summary])
+        }
+    }
+
+    func identify() async {
+        guard !isIdentifying else { return }
+        isIdentifying = true
+        defer { isIdentifying = false }
+        commandError = nil
+        do throws(XRCError) {
+            try await remote.identify()
+            log.append(.command, "Identify accepted")
+        } catch {
+            fail("Identify failed", error)
+        }
+    }
+
+    func resetCounters() {
+        counts = [:]
+        totalEvents = 0
+    }
+
+    // MARK: App
+
+    func sceneBecame(_ phase: String) {
+        log.append(.app, "App \(phase)")
+    }
+
+    /// Facts for the head of a copied log.
+    func reportHeader() -> [String] {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        var lines = ["XRCDemo \(version) (\(build)) · iOS \(ProcessInfo.processInfo.operatingSystemVersionString) · \(Self.hardwareModel)"]
+        if let selection = remote.selection {
+            var remoteLine = "Remote: \(selection.name) · \(remote.connectionState.title)"
+            if let device = remote.device {
+                remoteLine += " · firmware \(device.firmwareVersion ?? "not reported") (\(device.support.title))"
+            }
+            lines.append(remoteLine)
+        } else {
+            lines.append("Remote: none")
+        }
+        lines.append("Exported \(Date.now.formatted(.iso8601))")
+        return lines
+    }
+
+    // MARK: Private
+
+    private func received(_ event: XRCEvent) {
+        let now = ContinuousClock.now
+        let nowDate = Date.now
+        counts[event.kind, default: 0] += 1
+        pulses[event.kind, default: 0] += 1
+        totalEvents += 1
+
+        var details: [String] = []
+        if let sequence = event.sequence {
+            var text = "#\(sequence.number)"
+            if sequence.missedBefore > 0 { text += ", \(sequence.missedBefore) missed before" }
+            details.append(text)
+        }
+        if let time = event.occurredAt {
+            let physical = time.estimate.date(now: now, nowDate: nowDate)
+            details.append("physical \(EventLog.time(physical)) ± \(time.uncertainty.milliseconds) ms")
+        }
+        let delay = now - event.receivedAt
+        if delay >= .milliseconds(100) {
+            details.append("reached the app \(delay.milliseconds) ms after reception")
+        }
+        log.append(.event, event.kind.title, details: details,
+                   date: event.receivedAt.date(now: now, nowDate: nowDate))
+    }
+
+    private func fail(_ title: String, _ error: XRCError, details: [String] = []) {
+        commandError = error.description
+        log.append(.failure, title, details: details + [error.description])
+    }
+
+    /// Logs changes of availability, connection and device information.
+    private func trackState() {
+        withObservationTracking {
+            _ = remote.availability
+            _ = remote.connectionState
+            _ = remote.device
+            _ = remote.selection
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.stateChanged()
+                self?.trackState()
+            }
+        }
+    }
+
+    private func stateChanged() {
+        let new = ObservedState(remote)
+        let old = observed
+        observed = new
+        if new.availability != old.availability {
+            log.append(.bluetooth, "Bluetooth \(new.availability.title.lowercased())")
+        }
+        if new.connectionState != old.connectionState {
+            var details: [String] = []
+            if old.connectionState == .connected, let last = remote.lastDisconnection {
+                details.append("reason: \(last.reason.description)")
+            }
+            log.append(.connection, new.connectionState.title, details: details)
+        }
+        if new.device != old.device, let device = new.device {
+            let features = device.capabilities.features.count
+            log.append(.device, "Firmware \(device.firmwareVersion ?? "version not reported")",
+                       details: [device.support.title, "\(features) features"])
+        }
+    }
+
+    private struct ObservedState {
+        var availability: XRCAvailability = .notStarted
+        var connectionState: XRCConnectionState = .noSelection
+        var device: XRCDeviceInfo?
+
+        init() {}
+
+        @MainActor
+        init(_ remote: XRCRemote) {
+            availability = remote.availability
+            connectionState = remote.connectionState
+            device = remote.device
+        }
+    }
+
+    private static let hardwareModel: String = {
+        var info = utsname()
+        uname(&info)
+        return withUnsafeBytes(of: &info.machine) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+    }()
+}

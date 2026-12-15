@@ -25,3 +25,6 @@ xcuserdata/
 *.key
 *.mobileprovision
 *.provisionprofile
+
+# Example app: local signing settings (team, bundle identifier)
+Examples/*/Config/Signing.local.xcconfig
