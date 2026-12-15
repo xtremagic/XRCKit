@@ -14,5 +14,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "XRCKit"),
+        .testTarget(name: "XRCKitTests", dependencies: ["XRCKit"]),
     ]
 )
