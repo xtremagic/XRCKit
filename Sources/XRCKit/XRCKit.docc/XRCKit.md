@@ -56,6 +56,7 @@ what the connected remote offers; a feature it lacks is refused with ``XRCError/
 - ``XRCEvent``
 - ``XRCEventTime``
 - ``XRCEventSequence``
+- ``XRCTapMode``
 - ``XRCVibration``
 
 ### Errors

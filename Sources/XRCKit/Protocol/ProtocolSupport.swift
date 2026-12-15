@@ -31,6 +31,9 @@ struct PreparedLink {
     var generation: ProtocolGeneration
     var device: XRCDeviceInfo
     var inputs: Inputs
+    /// The remote already reports exclusive gestures (protocol 2.2, Capabilities bit 12): XRCKit doesn't
+    /// hold taps.
+    var tapsAreExclusive = false
 }
 
 /// Detection of the protocol generation and preparation of a connection: version, capabilities,
@@ -129,6 +132,7 @@ enum ProtocolSupport {
             generation: .v22,
             device: XRCDeviceInfo(firmwareVersion: version, support: support,
                                   capabilities: XRCCapabilities(features), isUpdateRecommended: false),
-            inputs: inputs)
+            inputs: inputs,
+            tapsAreExclusive: record.has(CapabilitiesRecord.exclusiveTaps))
     }
 }

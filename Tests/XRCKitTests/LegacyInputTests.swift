@@ -11,7 +11,7 @@ struct LegacyInputTests {
         let a = world.add("XRC", firmware: .legacy212)
         prepare(a)
         let h = Harness(world: world)
-        let recorder = EventRecorder(h.remote.events(maximumAge: nil))
+        let recorder = EventRecorder(h.remote.events(maximumAge: nil, taps: .immediate))
         try await h.select(a)
         return (h, a, recorder)
     }
@@ -172,14 +172,14 @@ struct NumberedInputTests {
         let world = SimulatedWorld()
         let a = world.add("XRC-0001")
         let h = Harness(world: world)
-        let recorder = EventRecorder(h.remote.events(maximumAge: nil))
+        let recorder = EventRecorder(h.remote.events(maximumAge: nil, taps: .immediate))
         try await h.select(a)
         return (h, a, recorder)
     }
 
     private func inject(_ h: Harness, _ a: SimulatedRemote, _ record: InputEventRecord, raw: UInt8? = nil) {
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: record.data(rawKind: raw),
-                                       receivedAt: .now))
+                                       receivedAt: h.world.clock.now))
     }
 
     @Test("Magnet, tap and double tap; the magnet state is known at connection")
@@ -260,11 +260,11 @@ struct NumberedInputTests {
         let a = world.add("XRC-0001")
         a.tap(); a.tap()   // sequence 2 before the connection
         let h = Harness(world: world)
-        let recorder = EventRecorder(h.remote.events(maximumAge: nil))
+        let recorder = EventRecorder(h.remote.events(maximumAge: nil, taps: .immediate))
         a.afterInputStateRead = {
             h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents,
                                            value: InputEventRecord(kind: .tap, state: true, sequence: 2, bootID: a.bootID).data(),
-                                           receivedAt: .now))
+                                           receivedAt: h.world.clock.now))
             a.doubleTap()   // sequence 3
         }
         try await h.select(a)

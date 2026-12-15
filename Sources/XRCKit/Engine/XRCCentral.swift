@@ -54,10 +54,14 @@ package struct XRCBackend {
     package var central: any XRCCentral
     package var picker: (any XRCPicker)?
     package var store: any XRCSelectionStore
+    /// The time of event streams: tap windows and event ages.
+    package var clock: any EventClock
 
-    package init(central: any XRCCentral, picker: (any XRCPicker)?, store: any XRCSelectionStore) {
+    package init(central: any XRCCentral, picker: (any XRCPicker)?, store: any XRCSelectionStore,
+                 clock: any EventClock = SystemEventClock()) {
         self.central = central
         self.picker = picker
         self.store = store
+        self.clock = clock
     }
 }

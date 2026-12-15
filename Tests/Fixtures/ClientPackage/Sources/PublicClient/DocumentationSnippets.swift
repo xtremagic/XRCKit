@@ -68,9 +68,15 @@ struct GettingStartedView: View {
         .task {
             for await event in remote.events(maximumAge: .milliseconds(300)) { _ = event }
         }
+        .task {
+            for await event in remote.events(taps: .immediate) {
+                if event.kind == .tap || event.kind == .doubleTap { arm() }
+            }
+        }
     }
 
     private func next() {}
+    private func arm() {}
 
     private func vibrations() async throws {
         try await remote.vibrate()

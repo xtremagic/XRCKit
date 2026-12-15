@@ -21,6 +21,7 @@ struct MultiRemoteTests {
         left.press()
         right.tap()
         await first.settle()
+        await first.advance(.milliseconds(355))   // the end of the tap window, plus the timer grace
         #expect(firstEvents.events == [.buttonPressed])
         #expect(secondEvents.events == [.tap])
         try await first.remote.vibrate()

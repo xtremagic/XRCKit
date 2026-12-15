@@ -43,7 +43,7 @@ public final class XRCRemote {
     // MARK: Private state
 
     @ObservationIgnored let backend: XRCBackend
-    @ObservationIgnored let hub = EventHub()
+    @ObservationIgnored let hub: EventHub
     @ObservationIgnored private let log: Logger?
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var isActivated = false
@@ -65,6 +65,9 @@ public final class XRCRemote {
 
     /// How long a connection may take before the state shows ``XRCConnectionState/waitingForRemote``.
     @ObservationIgnored package var connectingGracePeriod: Duration = .seconds(5)
+    /// How long a stream in ``XRCTapMode/exclusive`` holds a tap, waiting for its double tap. Applies to
+    /// streams created afterwards.
+    @ObservationIgnored package var tapWindow: Duration = TapArbiter.defaultWindow
 
     struct Link {
         let id: UUID
@@ -74,6 +77,8 @@ public final class XRCRemote {
         var capabilities: XRCCapabilities = .none
         var inputs = Inputs()
         var isReady = false
+        /// The remote already reports exclusive gestures: streams don't hold its taps.
+        var tapsAreExclusive = false
         /// Input notifications received while the connection was being prepared, applied in order after the
         /// initial state. With protocol 2.2, only records newer than the state read become events; with
         /// firmware 2.1.x, the usual rules apply (a level already reflected by the state read changes
@@ -111,6 +116,7 @@ public final class XRCRemote {
         precondition(resolvedMode != .automatic, "the selection mode must be resolved")
         self.selectionMode = resolvedMode
         self.backend = backend
+        self.hub = EventHub(clock: backend.clock)
         self.log = configuration.isLoggingEnabled ? Logger(subsystem: "XRCKit", category: "remote") : nil
         self.selection = backend.store.selection
         self.connectionState = selection == nil ? .noSelection : .idle
@@ -277,17 +283,25 @@ public final class XRCRemote {
 
     /// A new, independent stream of events from the selected remote.
     ///
-    /// Each call returns a separate stream; give each consumer its own. Events are delivered in order and
-    /// once. Nothing that happened while the remote was disconnected is delivered; changes notified while
-    /// a connection is being prepared are delivered after its initial state is read.
+    /// Each call returns a separate stream with its own options; give each consumer its own. Events are
+    /// delivered once, in the order they were received, except that in ``XRCTapMode/exclusive`` a tap is
+    /// held for a short window while other events are delivered at once (see ``XRCTapMode``). Nothing that
+    /// happened while the remote was disconnected is delivered; changes notified while a connection is
+    /// being prepared are delivered after its initial state is read. A tap still held when the connection
+    /// ends is dropped.
     ///
     /// An event known to be older than `maximumAge` when your code reads it is dropped rather than
     /// delivered late (`nil` keeps every event). The age is counted from ``XRCEvent/occurredAt`` when the
     /// remote timestamps its events, from ``XRCEvent/receivedAt`` otherwise; in that case it doesn't include
-    /// the time before the notification reached the device. Each stream keeps at most the 32 most recent
-    /// unread events.
-    public func events(maximumAge: Duration? = .seconds(1)) -> AsyncStream<XRCEvent> {
-        hub.subscribe(maximumAge: maximumAge)
+    /// the time before the notification reached the device. The time a tap is deliberately held isn't
+    /// counted; any other delay is. Each stream keeps at most the 32 most recent unread events.
+    ///
+    /// - Parameters:
+    ///   - maximumAge: The age beyond which an event is dropped; `nil` keeps every event.
+    ///   - taps: How taps and double taps are delivered. ``XRCTapMode/exclusive`` by default: one event per
+    ///     gesture.
+    public func events(maximumAge: Duration? = .seconds(1), taps: XRCTapMode = .exclusive) -> AsyncStream<XRCEvent> {
+        hub.subscribe(maximumAge: maximumAge, tapWindow: taps == .exclusive ? tapWindow : nil)
     }
 
     /// Makes the remote vibrate.
@@ -459,6 +473,7 @@ public final class XRCRemote {
         isVibrating = false
         maintenance?.close()
         maintenance = nil
+        hub.connectionEnded()
     }
 
     // MARK: Bluetooth events
@@ -537,6 +552,7 @@ public final class XRCRemote {
         ready.generation = prepared.generation
         ready.capabilities = prepared.device.capabilities
         ready.inputs = prepared.inputs
+        ready.tapsAreExclusive = prepared.tapsAreExclusive
         ready.isReady = true
         let pending = ready.pending
         ready.pending = []
@@ -601,7 +617,8 @@ public final class XRCRemote {
         link = current
         publishInputs()
         for output in outputs {
-            hub.yield(XRCEvent(kind: output.kind, receivedAt: receivedAt, sequence: output.sequence))
+            hub.yield(XRCEvent(kind: output.kind, receivedAt: receivedAt, sequence: output.sequence),
+                      arbitrate: !current.tapsAreExclusive)
         }
     }
 

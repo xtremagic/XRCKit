@@ -41,6 +41,7 @@ guarantees below, and that firmware accepts unsigned firmware updates.
 | Physical time (``XRCEvent/occurredAt``) | No | Not yet: requires clock synchronization, planned |
 | Button while the remote vibrates | Reported after the vibration ends: the firmware is busy meanwhile | Reported during the vibration |
 | Taps while the remote vibrates | Ignored by the firmware | Ignored by the firmware |
+| First touch of a double tap | Reported as a tap: held by XRCKit in ``XRCTapMode/exclusive`` | The same, unless the remote reports exclusive gestures itself |
 | Name | `XRC` for every remote | `XRC-` and four characters, different for each remote |
 | Pointing at a remote before connecting (``XRCNearbyRemote/isButtonHeld``) | No | Yes |
 | ``XRCRemote/identify()`` | Yes: name on screen, three pulses | Yes, the same way |
@@ -54,7 +55,11 @@ XRCKit never makes up what a firmware doesn't report: no time, no sequence numbe
   state read as released or absent unknown (`nil`) until the next change. A button held when the remote
   wakes up, or a magnet present when it starts, stays unknown until released and pressed again, or
   removed and brought back.
-- A tap is reported once, as it happens. Taps aren't stored: they are never replayed.
+- A tap is reported once, as it happens. Taps aren't stored: they are never replayed. The first touch of
+  a double tap is reported as a tap: see <doc:EventsAndTiming#Taps-and-double-taps>.
+- Recognition depends on the strength of the touches: a light second touch may not be recognized, which
+  leaves a tap. On a hard surface, the remote's rebound can be recognized as a second touch. These limits
+  were seen on a prototype and will be checked on the final hardware.
 - While the remote plays a vibration, its firmware doesn't read the button: a press during a vibration
   reaches the app after the vibration, with a short reception age. Keep vibrations short when the button
   matters.

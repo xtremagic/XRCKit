@@ -80,7 +80,7 @@ default: Text("No remote")
 
 ## React to the button
 
-Each call to ``XRCRemote/events(maximumAge:)`` returns its own stream; consume it in a task tied to the
+Each call to ``XRCRemote/events(maximumAge:taps:)`` returns its own stream; consume it in a task tied to the
 view or object that needs it:
 
 ```swift

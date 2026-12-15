@@ -27,6 +27,10 @@ All notable changes to XRCKit are documented here. The format follows
 - `XRCConfiguration.selectionKey`, for several remotes at once.
 - `XRCError.unsupported(_:)` and `XRCError.incompatibleFirmware`.
 - `XRCFeature`, `XRCEvent.Kind` and `XRCVibration.Strength` conform to `CaseIterable`.
+- `XRCTapMode` and `events(maximumAge:taps:)`: by default (`.exclusive`) a double tap is delivered alone,
+  and a tap once it can't be the start of a double tap (350 ms, provisional); `.immediate` delivers taps as
+  the remote reports them. Remotes that report exclusive gestures (protocol 2.2, Capabilities bit 12) are
+  not delayed.
 - `Examples/XRCDemo`, an iOS example app that uses XRCKit's public API only.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API).
 

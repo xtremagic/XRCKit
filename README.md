@@ -15,7 +15,8 @@ their remote, stay connected to it, receive its button presses, and make it vibr
   nearby remotes (Core Bluetooth). Chosen automatically from your app's Info.plist.
 - Remembers the selection and reconnects to it, and only to it.
 - Button, magnet, tap and double-tap events, as `AsyncStream`s, with any number of independent
-  subscribers; states known without being mistaken for events; no replay after a reconnection.
+  subscribers; one event per gesture (a double tap never preceded by a tap), or taps as reported; states
+  known without being mistaken for events; no replay after a reconnection.
 - Simple vibration (three strengths, 20 ms to 2 s) and identification of the remote in use.
 - Works with firmware 2.1.x and the 2.2 protocol: firmware version, capabilities, and honest limits for
   older firmware (no made-up time, sequence number or state).

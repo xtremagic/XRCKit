@@ -209,6 +209,8 @@ final class SimulatedRemote {
 final class SimulatedWorld {
     private(set) var remotes: [UUID: SimulatedRemote] = [:]
     private(set) var centrals: [WeakCentral] = []
+    /// The time of the world: notifications are stamped with it, tap windows and event ages use it.
+    let clock = ManualClock()
     var availability: XRCAvailability = .poweredOn
 
     struct WeakCentral { weak var central: SimulatedCentral? }
@@ -387,7 +389,7 @@ final class SimulatedCentral: XRCCentral {
 
     func remoteNotified(_ remote: SimulatedRemote, attribute: UUID, value: Data) {
         guard connected.contains(remote.id), notifying[remote.id]?.contains(attribute) == true else { return }
-        deliver(.valueUpdated(id: remote.id, attribute: attribute, value: value, receivedAt: .now))
+        deliver(.valueUpdated(id: remote.id, attribute: attribute, value: value, receivedAt: world.clock.now))
     }
 
     func remoteLeft(_ remote: SimulatedRemote) {
@@ -457,11 +459,18 @@ struct Harness {
         self.remote = XRCRemote(
             configuration: XRCConfiguration(),
             resolvedMode: mode,
-            backend: XRCBackend(central: central, picker: mode == .accessorySetupKit ? picker : nil, store: store))
+            backend: XRCBackend(central: central, picker: mode == .accessorySetupKit ? picker : nil, store: store,
+                                clock: world.clock))
         remote.connectingGracePeriod = .milliseconds(50)
     }
 
     func settle(_ rounds: Int = 40) async { await world.settle(rounds) }
+
+    /// Moves the world's clock forward, then lets the engine run.
+    func advance(_ duration: Duration) async {
+        world.clock.advance(by: duration)
+        await settle()
+    }
 
     /// Selects `simulated` in Core Bluetooth mode and waits for the connection.
     func select(_ simulated: SimulatedRemote) async throws {

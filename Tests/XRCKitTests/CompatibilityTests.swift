@@ -142,6 +142,7 @@ struct CompatibilityTests {
         old.press()
         new.tap()
         await first.settle()
+        await first.advance(.milliseconds(355))   // the end of the tap window, plus the timer grace
         #expect(firstEvents.events == [.buttonPressed])
         #expect(secondEvents.events == [.tap])
         #expect(first.remote.device?.support == .verified)

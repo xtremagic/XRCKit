@@ -21,10 +21,10 @@ for await event in remote.events() {
 
 ## Independent streams
 
-Each call to ``XRCRemote/events(maximumAge:)`` creates a new stream. Every stream receives every event,
-in order, from the moment it is created; a stream doesn't receive events from before its creation.
-Cancelling the task that consumes a stream ends that stream only. A stream keeps at most the 32 most
-recent events it hasn't delivered yet.
+Each call to ``XRCRemote/events(maximumAge:taps:)`` creates a new stream, with its own options. Every
+stream receives every event, in the order received, from the moment it is created; a stream doesn't
+receive events from before its creation. Cancelling the task that consumes a stream ends that stream only.
+A stream keeps at most the 32 most recent events it hasn't delivered yet.
 
 ## States are not events
 
@@ -33,7 +33,48 @@ recent events it hasn't delivered yet.
 - A state XRCKit doesn't know is `nil`, never a guess.
 - The button and the magnet produce an event only when their state changes. If the button was already
   held when the connection was made, the first event can be ``XRCEvent/Kind/buttonReleased``.
-- Taps and double taps produce an event each time.
+- Taps and double taps are gestures, not states: see <doc:EventsAndTiming#Taps-and-double-taps>.
+
+## Taps and double taps
+
+The remote's accelerometer chip recognizes taps and double taps. It reports the first touch of a double
+tap as a tap at once, before it knows whether a second touch will follow, then reports the double tap at
+the second touch. Firmware 2.1.x relays both. Each stream chooses how to deliver them with ``XRCTapMode``:
+
+- ``XRCTapMode/exclusive`` (the default): one event per gesture. A double tap is delivered alone, as soon
+  as it is received. A tap is held until XRCKit is sure it isn't the start of a double tap: about 350 ms
+  after its reception. Use it when a tap and a double tap trigger different actions.
+- ``XRCTapMode/immediate``: taps and double taps as the remote reports them, without delay. A double tap
+  then arrives after a tap for its first touch. Use it when the first touch must react at once, or when a
+  tap and a double tap mean the same thing to your app.
+
+```swift
+for await event in remote.events(taps: .immediate) {
+    if event.kind == .tap || event.kind == .doubleTap { arm() }
+}
+```
+
+What the exclusive mode guarantees, and what it doesn't:
+
+- Only the remote recognizes double taps. Two taps reported separately stay two taps, however close:
+  XRCKit never makes up a double tap.
+- A second touch the remote doesn't recognize leaves a tap: XRCKit can't see a touch the remote didn't
+  report.
+- A triple tap is reported by firmware 2.1.x as a tap, a double tap and a tap: you receive a double tap,
+  then a tap.
+- The button, the magnet and every other event are never delayed. A tap can therefore reach your code
+  after a button event received later; ``XRCEvent/receivedAt`` keeps the true order.
+- ``XRCEvent/receivedAt`` stays the reception time of the tap, not the time it was delivered. The hold
+  isn't counted in the event's age for `maximumAge`; any further delay is, so a tap released late (for
+  example after your app was suspended) is dropped like any late event.
+- A tap still held when the connection ends is dropped; nothing is replayed after a reconnection.
+- If the double tap reaches the device more than the window after its tap (an unusual Bluetooth delay),
+  the tap has already been delivered: you receive both. The reception time is taken when Core Bluetooth
+  delivers the notification on the main thread: a main thread blocked for long has the same effect.
+
+The window is provisional. It was chosen from the remote's settings and from measurements on a prototype,
+and will be checked on the final hardware. A remote that reports exclusive gestures itself (a capability of
+the 2.2 protocol) needs no window: XRCKit then delivers its taps at once in both modes.
 
 ## No duplicates, no replay
 

@@ -342,7 +342,7 @@ struct EventValueTests {
     @Test("Streams drop events known to be too old, using the physical time when there is one")
     func hubUsesPhysicalTime() async {
         let hub = EventHub()
-        let stream = hub.subscribe(maximumAge: .seconds(1))
+        let stream = hub.subscribe(maximumAge: .seconds(1), tapWindow: nil)
         let now = ContinuousClock.now
         // Received just now, but happened 2 s ago (for example, held back by the remote): dropped.
         hub.yield(XRCEvent(kind: .buttonPressed, receivedAt: now,

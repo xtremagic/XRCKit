@@ -52,6 +52,8 @@ struct CapabilitiesRecord: Equatable {
     static let gyroscope: UInt32 = 1 << 9
     static let clock: UInt32 = 1 << 10
     static let buttonHeldMarker: UInt32 = 1 << 11
+    /// The remote reports exclusive gestures: a double tap is never preceded by a tap for its first touch.
+    static let exclusiveTaps: UInt32 = 1 << 12
 
     init?(_ data: Data) {
         let bytes = [UInt8](data)

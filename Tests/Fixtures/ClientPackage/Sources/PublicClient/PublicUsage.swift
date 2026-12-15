@@ -20,6 +20,14 @@ public enum PublicUsage {
         }
     }
 
+    public static func label(for mode: XRCTapMode) -> String {
+        switch mode {
+        case .exclusive: "One event per gesture"
+        case .immediate: "As reported"
+        @unknown default: mode.description
+        }
+    }
+
     public static func message(for error: XRCError) -> String {
         switch error {
         case .notConnected: "Connect your remote first."
