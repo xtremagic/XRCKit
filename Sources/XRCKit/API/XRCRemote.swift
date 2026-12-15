@@ -37,6 +37,8 @@ public final class XRCRemote {
     /// True from the moment the remote accepts a vibration until its requested duration has elapsed.
     /// XRCKit estimates the end.
     public private(set) var isVibrating = false
+    /// Why and when the latest connection ended; `nil` if no connection has ended yet.
+    public private(set) var lastDisconnection: XRCDisconnection?
 
     // MARK: Private state
 
@@ -85,18 +87,21 @@ public final class XRCRemote {
     @ObservationIgnored package var identifyDisplayDuration: Duration = .seconds(3)
     /// Counts screen writes, so that identify() clears only its own text.
     @ObservationIgnored private var screenWrites = 0
+    /// Set when XRCKit itself drops a connection it couldn't prepare.
+    @ObservationIgnored private var droppedAfterPreparationFailure = false
 
     // MARK: Creation
 
     /// Creates a remote. No Bluetooth activity, no permission prompt.
     public convenience init(configuration: XRCConfiguration = XRCConfiguration()) {
         let mode = Self.resolve(configuration.selectionMode, infoDictionary: Bundle.main.infoDictionary)
+        let restoreIdentifier = configuration.selectionKey.map { "XRCKit.central.\($0)" } ?? "XRCKit.central"
         let central = CoreBluetoothCentral(
-            restoreIdentifier: configuration.restoresConnectionInBackground ? "XRCKit.central" : nil)
+            restoreIdentifier: configuration.restoresConnectionInBackground ? restoreIdentifier : nil)
         self.init(
             configuration: configuration,
             resolvedMode: mode,
-            backend: XRCBackend(central: central, picker: Self.makePicker(for: mode), store: UserDefaultsSelectionStore()))
+            backend: XRCBackend(central: central, picker: Self.makePicker(for: mode), store: UserDefaultsSelectionStore(selectionKey: configuration.selectionKey)))
     }
 
     package init(configuration: XRCConfiguration, resolvedMode: XRCSelectionMode, backend: XRCBackend) {
@@ -430,8 +435,11 @@ public final class XRCRemote {
         vibrationTimer = nil
     }
 
-    /// Ends the current connection's state. Never emits an event.
-    private func endLink() {
+    /// Ends the current connection's state. Never emits an event. A connection that was established is
+    /// recorded in ``lastDisconnection`` with `reason`.
+    private func endLink(_ reason: XRCDisconnection.Reason = .requested) {
+        if link != nil { lastDisconnection = XRCDisconnection(reason: reason, date: Date()) }
+        droppedAfterPreparationFailure = false
         epoch += 1
         preparation?.cancel()
         preparation = nil
@@ -469,7 +477,7 @@ public final class XRCRemote {
         availability = value
         log?.info("availability \(value.description, privacy: .public)")
         if value != .poweredOn {
-            if link != nil { endLink() }
+            if link != nil { endLink(.bluetoothUnavailable) }
             waitingTimer?.cancel()
             reconnectTask?.cancel()
             if selection == nil {
@@ -511,6 +519,7 @@ public final class XRCRemote {
             guard epoch == token else { return }
             log?.error("preparation failed: \(error.description, privacy: .public)")
             // Drop this connection; the disconnection that follows retries with back-off.
+            droppedAfterPreparationFailure = true
             backend.central.cancelConnection(current.id)
             return
         }
@@ -535,7 +544,7 @@ public final class XRCRemote {
     private func disconnected(_ id: UUID) {
         guard id == selection?.id else { return }
         let wasLinked = link != nil
-        endLink()
+        endLink(droppedAfterPreparationFailure ? .preparationFailed : .connectionLost)
         if isStarted {
             if wasLinked { log?.info("remote disconnected") }
             scheduleReconnect()

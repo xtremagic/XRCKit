@@ -34,9 +34,9 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
         let continuation: CheckedContinuation<Result<Data, XRCError>, Never>
     }
 
-    /// Core Bluetooth needs a restore identifier unique within the app: only the first central that asks
-    /// for restoration gets it; the others run without restoration.
-    private static var restoreIdentifierInUse = false
+    /// Core Bluetooth needs restore identifiers unique within the app: a central whose identifier is
+    /// already in use runs without restoration.
+    private static var restoreIdentifiersInUse: Set<String> = []
     private var ownsRestoreIdentifier = false
 
     init(restoreIdentifier: String?) {
@@ -44,7 +44,7 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
     }
 
     isolated deinit {
-        if ownsRestoreIdentifier { Self.restoreIdentifierInUse = false }
+        if ownsRestoreIdentifier, let restoreIdentifier { Self.restoreIdentifiersInUse.remove(restoreIdentifier) }
     }
 
     // MARK: XRCCentral
@@ -52,8 +52,8 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
     func activate() {
         guard manager == nil else { return }
         var options: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: false]
-        if let restoreIdentifier, !Self.restoreIdentifierInUse {
-            Self.restoreIdentifierInUse = true
+        if let restoreIdentifier, !Self.restoreIdentifiersInUse.contains(restoreIdentifier) {
+            Self.restoreIdentifiersInUse.insert(restoreIdentifier)
             ownsRestoreIdentifier = true
             options[CBCentralManagerOptionRestoreIdentifierKey] = restoreIdentifier
         }

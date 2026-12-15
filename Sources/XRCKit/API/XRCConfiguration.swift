@@ -31,6 +31,10 @@ public struct XRCConfiguration: Sendable {
     /// per app can use it: the system requires a unique identifier, so other instances run without
     /// restoration. Default: false.
     public var restoresConnectionInBackground = false
+    /// Where the selection is remembered between launches. Give each ``XRCRemote`` that stands for a
+    /// different remote its own key, such as `"left"` and `"right"`, so that each remembers its own remote.
+    /// Default: `nil`, the app's single remote.
+    public var selectionKey: String?
     /// Writes diagnostic messages to the unified log (subsystem `XRCKit`). Messages contain states and
     /// error codes, never data received from the remote. Default: false.
     public var isLoggingEnabled = false

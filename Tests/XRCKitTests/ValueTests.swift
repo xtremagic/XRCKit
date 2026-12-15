@@ -43,10 +43,30 @@ struct ValueTests {
         #expect(UserDefaultsSelectionStore(defaults: defaults).selection == nil)
     }
 
+    @Test("Each selection key remembers its own remote; no key keeps the 0.1 storage")
+    @MainActor
+    func storeKeys() throws {
+        let suite = "XRCKitTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let left = XRCRemoteIdentity(id: UUID(), name: "XRC-L")
+        let right = XRCRemoteIdentity(id: UUID(), name: "XRC-R")
+        UserDefaultsSelectionStore(defaults: defaults, selectionKey: "left").selection = left
+        UserDefaultsSelectionStore(defaults: defaults, selectionKey: "right").selection = right
+        #expect(UserDefaultsSelectionStore(defaults: defaults, selectionKey: "left").selection == left)
+        #expect(UserDefaultsSelectionStore(defaults: defaults, selectionKey: "right").selection == right)
+        #expect(UserDefaultsSelectionStore(defaults: defaults).selection == nil)
+        #expect(defaults.data(forKey: "XRCKit.selection.v1.left") != nil)
+    }
+
     @Test("Descriptions are readable")
     func descriptions() {
         #expect(XRCError.bluetoothUnavailable(.poweredOff).description == "Bluetooth is unavailable (powered off).")
         #expect(XRCConnectionState.waitingForRemote.description == "waiting for remote")
         #expect(XRCEvent.Kind.buttonPressed.description == "button pressed")
+        #expect(XRCDisconnection.Reason.connectionLost.description == "connection lost")
+        #expect(XRCFeature.eventTimestamps.description == "event timestamps")
+        #expect(XRCFirmwareSupport.assumedCompatible.description == "assumed compatible")
+        #expect(XRCError.unsupported(.screenImage).description == "The remote doesn't support this feature (screen image).")
     }
 }

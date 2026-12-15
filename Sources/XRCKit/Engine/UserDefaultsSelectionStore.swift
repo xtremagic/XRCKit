@@ -8,10 +8,12 @@ final class UserDefaultsSelectionStore: XRCSelectionStore {
     }
 
     private let defaults: UserDefaults
-    private let key = "XRCKit.selection.v1"
+    private let key: String
 
-    init(defaults: UserDefaults = .standard) {
+    /// `selectionKey` nil: the app's single remote (`XRCKit.selection.v1`, as in 0.1).
+    init(defaults: UserDefaults = .standard, selectionKey: String? = nil) {
         self.defaults = defaults
+        self.key = selectionKey.map { "XRCKit.selection.v1.\($0)" } ?? "XRCKit.selection.v1"
     }
 
     var selection: XRCRemoteIdentity? {
