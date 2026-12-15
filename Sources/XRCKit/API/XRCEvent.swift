@@ -14,9 +14,9 @@ public struct XRCEvent: Hashable, Sendable, CustomStringConvertible {
     /// What happened.
     ///
     /// New kinds may be added in a minor release: handle unknown values with `@unknown default`
-    /// or `default` in a `switch`.
+    /// or `default` in a `switch`. `allCases` lists the kinds this version of XRCKit knows.
     @nonexhaustive
-    public enum Kind: Hashable, Sendable, CustomStringConvertible {
+    public enum Kind: Hashable, Sendable, CaseIterable, CustomStringConvertible {
         /// The button went down.
         case buttonPressed
         /// The button went up. It can arrive without a preceding ``buttonPressed`` when the button was

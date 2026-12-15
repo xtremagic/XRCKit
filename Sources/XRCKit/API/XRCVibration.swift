@@ -3,7 +3,7 @@ import Foundation
 /// A simple vibration of the remote.
 public struct XRCVibration: Hashable, Sendable {
     /// How strong the vibration is.
-    public enum Strength: Hashable, Sendable {
+    public enum Strength: Hashable, Sendable, CaseIterable {
         case light, medium, strong
     }
 

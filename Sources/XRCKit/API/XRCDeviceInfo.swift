@@ -67,8 +67,10 @@ public struct XRCCapabilities: Hashable, Sendable {
 /// A feature of a remote.
 ///
 /// New features may be added in a minor release: handle unknown values with `default` in a `switch`.
+/// `allCases` lists the features this version of XRCKit knows, for example to show which ones a remote
+/// lacks.
 @nonexhaustive
-public enum XRCFeature: Hashable, Sendable, CustomStringConvertible {
+public enum XRCFeature: Hashable, Sendable, CaseIterable, CustomStringConvertible {
     /// Button events and state.
     case button
     /// Magnet events and state (magnetic sensor).

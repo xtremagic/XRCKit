@@ -26,6 +26,7 @@ All notable changes to XRCKit are documented here. The format follows
 - `lastDisconnection` (`XRCDisconnection`).
 - `XRCConfiguration.selectionKey`, for several remotes at once.
 - `XRCError.unsupported(_:)` and `XRCError.incompatibleFirmware`.
+- `XRCFeature`, `XRCEvent.Kind` and `XRCVibration.Strength` conform to `CaseIterable`.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API).
 
 ### Removed
