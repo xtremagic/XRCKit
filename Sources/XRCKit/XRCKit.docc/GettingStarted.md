@@ -103,8 +103,12 @@ try await remote.vibrate(.short)
 try await remote.vibrate(XRCVibration(strength: .strong, duration: .milliseconds(400)))
 ```
 
-Commands throw ``XRCError``: for example ``XRCError/notConnected`` while the remote is away, or
-``XRCError/busy`` if a vibration is already playing.
+Commands return once the remote has accepted them, and throw ``XRCError``: for example
+``XRCError/notConnected`` while the remote is away, or ``XRCError/unsupported(_:)`` if the remote's firmware
+doesn't offer the feature (see <doc:FirmwareCompatibility>).
+
+When several remotes are around, ``XRCRemote/identify()`` lets the user check which one the app uses: it
+shows the remote's name on its screen and pulses three times.
 
 ## Disconnect and forget
 

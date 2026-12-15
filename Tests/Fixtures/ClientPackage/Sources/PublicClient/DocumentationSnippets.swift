@@ -78,3 +78,48 @@ struct GettingStartedView: View {
         try await remote.vibrate(XRCVibration(strength: .strong, duration: .milliseconds(400)))
     }
 }
+
+/// FirmwareCompatibility.md, EventsAndTiming.md and ChoosingARemote.md.
+@MainActor
+enum CompatibilitySnippets {
+    static func describe(_ remote: XRCRemote) {
+        if let device = remote.device {
+            print(device.firmwareVersion ?? "unknown version", device.support)
+            if device.capabilities.supports(.screenText) { print("screen") }
+            if device.isUpdateRecommended { print("update recommended") }
+        }
+    }
+
+    static func consume(_ remote: XRCRemote, next: () -> Void, previous: () -> Void) async {
+        for await event in remote.events() {
+            switch event.kind {
+            case .buttonPressed: next()
+            case .doubleTap: previous()
+            default: break
+            }
+        }
+    }
+
+    static func timing(_ event: XRCEvent) -> String {
+        if let time = event.occurredAt { return "± \(time.uncertainty)" }
+        if let sequence = event.sequence, sequence.missedBefore > 0 { return "missed \(sequence.missedBefore)" }
+        return "received \(event.receivedAt)"
+    }
+
+    static func twoRemotes() -> (XRCRemote, XRCRemote) {
+        var left = XRCConfiguration()
+        left.selectionKey = "left"
+        var right = XRCConfiguration()
+        right.selectionKey = "right"
+        let leftRemote = XRCRemote(configuration: left)
+        let rightRemote = XRCRemote(configuration: right)
+        return (leftRemote, rightRemote)
+    }
+
+    static func identify(_ remote: XRCRemote) async throws(XRCError) {
+        try await remote.identify()
+        if remote.lastDisconnection?.reason == .connectionLost { print("lost") }
+        _ = remote.isMagnetDetected
+    }
+}
+

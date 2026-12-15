@@ -22,7 +22,7 @@ public struct XRCNearbyRemote: Hashable, Sendable, Identifiable {
     /// The name the remote advertises.
     public let name: String
     /// True while the user holds the remote's button down, which lets them point at their remote
-    /// when several are nearby. Requires firmware 2.2 or later; always false before.
+    /// when several are nearby. Requires protocol 2.2; always false with firmware 2.1.x.
     public let isButtonHeld: Bool
     /// Received signal strength, in dBm. Higher is closer.
     public let signalStrength: Int

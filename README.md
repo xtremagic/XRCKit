@@ -14,9 +14,12 @@ their remote, stay connected to it, receive its button presses, and make it vibr
 - Two ways to choose a remote: the system accessory picker (AccessorySetupKit), or your own list of
   nearby remotes (Core Bluetooth). Chosen automatically from your app's Info.plist.
 - Remembers the selection and reconnects to it, and only to it.
-- Button pressed and released events, as `AsyncStream`s, with any number of independent subscribers.
-- Simple vibration (three strengths, 20 ms to 2 s) and identification.
-- Firmware version, when the remote reports it, and detection of firmware that needs an update.
+- Button, magnet, tap and double-tap events, as `AsyncStream`s, with any number of independent
+  subscribers; states known without being mistaken for events; no replay after a reconnection.
+- Simple vibration (three strengths, 20 ms to 2 s) and identification of the remote in use.
+- Works with firmware 2.1.x and the 2.2 protocol: firmware version, capabilities, and honest limits for
+  older firmware (no made-up time, sequence number or state).
+- Several remotes at once, one `XRCRemote` each.
 - `@Observable` state for SwiftUI and UIKit, `async`/`await`, typed errors, Swift 6 strict concurrency.
 - No dependencies. No Bluetooth activity, and no permission prompt, until you start using a remote.
 
@@ -87,6 +90,8 @@ Choosing a remote depends on the selection mode; see
 - [Getting Started](Sources/XRCKit/XRCKit.docc/GettingStarted.md): setup, Info.plist, selection.
 - [Choosing a remote](Sources/XRCKit/XRCKit.docc/ChoosingARemote.md): the two selection modes.
 - [Events and timing](Sources/XRCKit/XRCKit.docc/EventsAndTiming.md): what event streams guarantee.
+- [Firmware compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md): supported firmware and
+  their guarantees.
 - The API reference is a DocC catalog: in Xcode, choose **Product > Build Documentation**.
 
 ## Building and testing
@@ -112,6 +117,12 @@ swift test --package-path Tests/Fixtures/ClientPackage
 
 The tests use a simulated Bluetooth environment (several remotes, range, Bluetooth state, permission);
 they don't need, and never use, a real remote.
+
+## Maintenance channel
+
+XRCKit contains a maintenance channel (`@_spi(XRCMaintenance)`) used by the official XRC app. It is not
+part of XRCKit's API: it isn't documented, may change in any release, and isn't a security boundary. Apps
+shouldn't use it.
 
 ## License
 

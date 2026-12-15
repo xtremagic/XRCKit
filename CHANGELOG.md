@@ -4,7 +4,37 @@ All notable changes to XRCKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
-## [Unreleased] — 0.1.0
+## [Unreleased] — 0.2.0
+
+### Changed
+
+- XRCKit works with firmware 2.1.x (2.1.2 is the verified reference) as well as the 2.2 protocol, which
+  was revised: Capabilities, Device Information, Input State and numbered Input Events. The protocol is
+  detected at each connection.
+- `XRCEvent` is a struct: `kind` (`XRCEvent.Kind`), `receivedAt`, `occurredAt` (`XRCEventTime?`) and
+  `sequence` (`XRCEventSequence?`). Filter with `event.kind == .buttonPressed`.
+- `isButtonPressed` is `Bool?`: `nil` while the state isn't known.
+- `maximumAge` counts from the physical time when the remote provides one.
+- `vibrate(_:)` uses the Free Haptic characteristic; durations are rounded to 20 ms.
+- `identify()` is composed by XRCKit: the remote's name on its screen and three pulses.
+
+### Added
+
+- `device` (`XRCDeviceInfo`): firmware version, `XRCFirmwareSupport`, `XRCCapabilities` (`XRCFeature`),
+  `isUpdateRecommended`.
+- Magnet, tap and double-tap events; `isMagnetDetected`.
+- `lastDisconnection` (`XRCDisconnection`).
+- `XRCConfiguration.selectionKey`, for several remotes at once.
+- `XRCError.unsupported(_:)` and `XRCError.incompatibleFirmware`.
+- A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API).
+
+### Removed
+
+- `firmwareVersion` (use `device?.firmwareVersion`), `isFirmwareUpdateRequired` and
+  `XRCError.firmwareUpdateRequired`.
+- The extension point for add-on packages (`@_spi(XRCExtensions)`).
+
+## 0.1.0 (development, never tagged)
 
 ### Added
 

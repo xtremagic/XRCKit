@@ -22,7 +22,9 @@ The mode is resolved when you create the ``XRCRemote`` and is available as
 
 ``XRCRemote/nearbyRemotes()`` scans while you consume it and yields the remotes in range, strongest
 signal first. When several remotes are close, ask the user to hold their remote's button down:
-``XRCNearbyRemote/isButtonHeld`` becomes true for that remote.
+``XRCNearbyRemote/isButtonHeld`` becomes true for that remote (firmware 2.2). With firmware 2.1.x every
+remote is named `XRC` and doesn't report a held button: connect, then use ``XRCRemote/identify()`` to
+confirm the choice.
 
 ```swift
 .task {
@@ -47,3 +49,17 @@ the accessory picker) and survives relaunches. The identifier is specific to thi
 remote has a different identifier on another iPhone.
 
 If the user removes the remote from the system's accessories (Settings), XRCKit forgets it.
+
+## Use several remotes at once
+
+Create one ``XRCRemote`` per remote, each with its own ``XRCConfiguration/selectionKey``, so that each
+remembers its own selection:
+
+```swift
+var left = XRCConfiguration()
+left.selectionKey = "left"
+var right = XRCConfiguration()
+right.selectionKey = "right"
+let leftRemote = XRCRemote(configuration: left)
+let rightRemote = XRCRemote(configuration: right)
+```

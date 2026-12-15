@@ -40,11 +40,22 @@ what the connected remote offers; a feature it lacks is refused with ``XRCError/
 
 - ``XRCAvailability``
 - ``XRCConnectionState``
+- ``XRCDisconnection``
+
+### Firmware and capabilities
+
+- <doc:FirmwareCompatibility>
+- ``XRCDeviceInfo``
+- ``XRCFirmwareSupport``
+- ``XRCCapabilities``
+- ``XRCFeature``
 
 ### Events and commands
 
 - <doc:EventsAndTiming>
 - ``XRCEvent``
+- ``XRCEventTime``
+- ``XRCEventSequence``
 - ``XRCVibration``
 
 ### Errors
