@@ -20,8 +20,11 @@ public enum XRCError: Error, Hashable, Sendable, CustomStringConvertible {
     case timedOut
     /// The waiting task was cancelled.
     case cancelled
-    /// The remote's firmware is too old for this feature. It can be updated with an official app.
-    case firmwareUpdateRequired
+    /// The connected remote doesn't offer this feature with its firmware (see
+    /// ``XRCDeviceInfo/capabilities``).
+    case unsupported(XRCFeature)
+    /// XRCKit can't use the connected remote's firmware (see ``XRCFirmwareSupport/unsupported``).
+    case incompatibleFirmware
     /// The remote is already doing this (for example, a vibration is playing).
     case busy
     /// A value is out of range.
@@ -39,7 +42,8 @@ public enum XRCError: Error, Hashable, Sendable, CustomStringConvertible {
         case .notConnected: "The remote isn't connected."
         case .timedOut: "The operation timed out."
         case .cancelled: "The operation was cancelled."
-        case .firmwareUpdateRequired: "The remote's firmware must be updated to use this feature."
+        case .unsupported(let feature): "The remote doesn't support this feature (\(feature))."
+        case .incompatibleFirmware: "The remote's firmware isn't supported by this version of XRCKit."
         case .busy: "The remote is busy."
         case .invalidArgument(let detail): "Invalid argument: \(detail)"
         case .communicationFailed(let detail): "Bluetooth communication failed: \(detail)"

@@ -23,16 +23,19 @@ public final class XRCRemote {
     public private(set) var connectionState: XRCConnectionState = .noSelection
     /// The remote chosen by the user, remembered between launches. `nil` until the user chooses one.
     public private(set) var selection: XRCRemoteIdentity?
-    /// The latest known state of the button; `nil` while it isn't known (not connected, or not reported
-    /// yet by the remote). A known state is never turned into an event.
+    /// What XRCKit learned about the selected remote at its latest connection: firmware version,
+    /// support, capabilities. `nil` until the first connection; kept while disconnected, cleared when the
+    /// selection changes.
+    public private(set) var device: XRCDeviceInfo?
+    /// The latest known state of the button; `nil` while it isn't known: not connected, or not reported
+    /// yet by the remote (firmware 2.1.x can't report a state it hasn't seen change). A known state is never
+    /// turned into an event.
     public private(set) var isButtonPressed: Bool?
-    /// The firmware version reported by the connected remote (firmware 2.2 or later), or `nil`.
-    public private(set) var firmwareVersion: String?
-    /// True if the connected remote's firmware is too old for XRCKit's features. Commands then throw
-    /// ``XRCError/firmwareUpdateRequired`` and no event is delivered.
-    public private(set) var isFirmwareUpdateRequired = false
+    /// The latest known state of the magnetic sensor: true while a magnet is close. `nil` while it isn't
+    /// known, like ``isButtonPressed``.
+    public private(set) var isMagnetDetected: Bool?
     /// True from the moment the remote accepts a vibration until its requested duration has elapsed.
-    /// XRCKit estimates the end; the remote doesn't report it.
+    /// XRCKit estimates the end.
     public private(set) var isVibrating = false
 
     // MARK: Private state
@@ -63,19 +66,25 @@ public final class XRCRemote {
         let id: UUID
         let epoch: Int
         let attributes: Set<UUID>
-        var capabilities: XRCCapabilities?
-        var lastSequence: UInt8?
-        /// Remote events not received since the last event delivered (gaps in the sequence numbers).
-        var missedSinceDelivered = 0
+        var generation: ProtocolGeneration = .unsupported
+        var capabilities: XRCCapabilities = .none
+        var inputs = Inputs()
         var isReady = false
-        /// The latest Button notification received while the connection was being prepared.
-        var pendingButton: (report: ButtonReport, receivedAt: ContinuousClock.Instant)?
-
-        var isModern: Bool { capabilities?.isSupported == true }
-        func supports(_ feature: UInt32, attribute: UUID) -> Bool {
-            isModern && capabilities?.has(feature) == true && attributes.contains(attribute)
-        }
+        /// Input notifications received while the connection was being prepared, applied in order after the
+        /// initial state. With protocol 2.2, only records newer than the state read become events; with
+        /// firmware 2.1.x, the usual rules apply (a level already reflected by the state read changes
+        /// nothing).
+        var pending: [(attribute: UUID, value: Data, receivedAt: ContinuousClock.Instant)] = []
     }
+
+    /// Bounds the records kept while preparing.
+    static let pendingLimit = 32
+
+    /// Pause between the pulses of ``identify()``, and how long its text stays on screen.
+    @ObservationIgnored package var identifyPulseInterval: Duration = .milliseconds(250)
+    @ObservationIgnored package var identifyDisplayDuration: Duration = .seconds(3)
+    /// Counts screen writes, so that identify() clears only its own text.
+    @ObservationIgnored private var screenWrites = 0
 
     // MARK: Creation
 
@@ -158,8 +167,7 @@ public final class XRCRemote {
         // Record the intent before cancelling: the cancellation reports a disconnection.
         selection = nil
         backend.store.selection = nil
-        firmwareVersion = nil
-        isFirmwareUpdateRequired = false
+        device = nil
         cancelTimers()
         endLink()
         backend.central.cancelConnection(old.id)
@@ -274,14 +282,13 @@ public final class XRCRemote {
     }
 
     /// Makes the remote vibrate.
-    /// - Throws: ``XRCError/notConnected``, ``XRCError/firmwareUpdateRequired``, ``XRCError/busy`` if a
-    ///   vibration is already playing, or ``XRCError/communicationFailed(_:)``.
+    ///
+    /// Returns once the remote has accepted the vibration. The duration is rounded to the nearest 20 ms.
+    /// - Throws: ``XRCError/notConnected``, ``XRCError/unsupported(_:)``, ``XRCError/incompatibleFirmware``,
+    ///   ``XRCError/busy``, or ``XRCError/communicationFailed(_:)``.
     public func vibrate(_ vibration: XRCVibration = .standard) async throws(XRCError) {
-        let current = try readyLink()
-        guard current.supports(XRCCapabilities.vibrationFeature, attribute: XRCProtocol.vibration) else {
-            throw .firmwareUpdateRequired
-        }
-        try await backend.central.write(vibration.encoded, to: XRCProtocol.vibration, on: current.id)
+        let current = try readyLink(for: .vibration)
+        try await backend.central.write(vibration.encoded, to: GATT.freeHaptic, on: current.id)
         guard epoch == current.epoch else { return }
         isVibrating = true
         vibrationTimer?.cancel()
@@ -293,25 +300,53 @@ public final class XRCRemote {
         }
     }
 
-    /// Asks the remote to show which one it is: three short pulses, and its name if it has a display.
+    /// Makes the connected remote show which one it is: three strong pulses and, if it has a screen, its
+    /// name for a few seconds.
+    ///
+    /// Use it when several remotes are nearby, to let the user check which one the app is using. Returns
+    /// once the third pulse has been accepted.
+    /// - Throws: like ``vibrate(_:)``.
     public func identify() async throws(XRCError) {
-        let current = try readyLink()
-        guard current.supports(XRCCapabilities.identifyFeature, attribute: XRCProtocol.identify) else {
-            throw .firmwareUpdateRequired
+        let current = try readyLink(for: .vibration)
+        let central = backend.central
+        var shown: Int?
+        if current.capabilities.supports(.screenText), let name = selection?.name {
+            screenWrites += 1
+            shown = screenWrites
+            try await central.write(ScreenTextCodec.plain(name), to: GATT.screenText, on: current.id)
         }
-        try await backend.central.write(Data([0x01]), to: XRCProtocol.identify, on: current.id)
+        let pulse = FreeHapticCodec.encode(level: 3, milliseconds: 100)
+        for index in 0..<3 {
+            if index > 0 {
+                try? await Task.sleep(for: identifyPulseInterval)
+                guard epoch == current.epoch else { throw .notConnected }
+            }
+            try await central.write(pulse, to: GATT.freeHaptic, on: current.id)
+        }
+        guard let shown else { return }
+        let token = current.epoch
+        let delay = identifyDisplayDuration
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            // Only if the same connection is up and nothing else was written to the screen meanwhile.
+            guard let self, self.epoch == token, self.screenWrites == shown, let link = self.link else { return }
+            try? await self.backend.central.write(ScreenTextCodec.blank, to: GATT.screenText, on: link.id)
+        }
     }
 
-    private func readyLink() throws(XRCError) -> Link {
+    /// The ready connection, if commands are accepted, and if it offers `feature`.
+    private func readyLink(for feature: XRCFeature) throws(XRCError) -> Link {
         guard availability == .poweredOn || availability == .notStarted else { throw .bluetoothUnavailable(availability) }
         guard selection != nil else { throw .noSelection }
         guard let link, link.isReady else { throw .notConnected }
         if maintenance?.isOpen == true { throw .busy }
+        guard link.generation != .unsupported else { throw .incompatibleFirmware }
+        guard link.capabilities.supports(feature) else { throw .unsupported(feature) }
         return link
     }
 
     /// Attributes whose notifications the engine itself uses.
-    var engineAttributes: Set<UUID> { [XRCProtocol.button] }
+    var engineAttributes: Set<UUID> { [GATT.event, GATT.inputEvents] }
 
     // MARK: Connection management
 
@@ -330,8 +365,7 @@ public final class XRCRemote {
         backend.store.selection = identity
         isStarted = true
         if let old, old.id != identity.id {
-            firmwareVersion = nil
-            isFirmwareUpdateRequired = false
+            device = nil
             cancelTimers()
             endLink()
             backend.central.cancelConnection(old.id)
@@ -403,6 +437,7 @@ public final class XRCRemote {
         preparation = nil
         link = nil
         isButtonPressed = nil
+        isMagnetDetected = nil
         isVibrating = false
         maintenance?.close()
         maintenance = nil
@@ -464,49 +499,37 @@ public final class XRCRemote {
         preparation = Task { [weak self] in await self?.prepare(token) }
     }
 
-    /// Reads what the remote supports and its current state. No event is emitted for the initial state.
+    /// Detects the protocol, reads what the remote supports and the current state of its inputs. No event
+    /// is emitted for the initial state.
     private func prepare(_ token: Int) async {
         guard let current = link, current.epoch == token else { return }
-        let central = backend.central
-        var capabilities: XRCCapabilities?
-        var version: String?
-        var initialButton: ButtonReport?
+        let prepared: PreparedLink
         do throws(XRCError) {
-            if current.attributes.contains(XRCProtocol.capabilities) {
-                capabilities = XRCCapabilities(try await central.read(XRCProtocol.capabilities, on: current.id))
-            }
-            if current.attributes.contains(XRCProtocol.firmwareRevision) {
-                let data = try await central.read(XRCProtocol.firmwareRevision, on: current.id)
-                version = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .controlCharacters.union(.whitespaces))
-            }
-            if let capabilities, capabilities.isSupported, capabilities.has(XRCCapabilities.buttonFeature),
-               current.attributes.contains(XRCProtocol.button) {
-                try await central.setNotifications(true, for: XRCProtocol.button, on: current.id)
-                initialButton = ButtonReport(try await central.read(XRCProtocol.button, on: current.id))
-            }
+            prepared = try await ProtocolSupport.prepare(LinkIO(central: backend.central, id: current.id,
+                                                                attributes: current.attributes))
         } catch {
             guard epoch == token else { return }
             log?.error("preparation failed: \(error.description, privacy: .public)")
             // Drop this connection; the disconnection that follows retries with back-off.
-            central.cancelConnection(current.id)
+            backend.central.cancelConnection(current.id)
             return
         }
         guard epoch == token, var ready = link else { return }
-        ready.capabilities = capabilities
-        ready.lastSequence = initialButton?.sequence
+        ready.generation = prepared.generation
+        ready.capabilities = prepared.device.capabilities
+        ready.inputs = prepared.inputs
         ready.isReady = true
-        let pending = ready.pendingButton
-        ready.pendingButton = nil
+        let pending = ready.pending
+        ready.pending = []
         link = ready
         consecutiveFailures = 0
-        firmwareVersion = (version?.isEmpty == false) ? version : nil
-        isButtonPressed = initialButton?.isPressed
-        isFirmwareUpdateRequired = !ready.isModern
+        device = prepared.device
+        publishInputs()
         connectionState = .connected
-        log?.info("connected; protocol \(capabilities.map { "\($0.major).\($0.minor)" } ?? "legacy", privacy: .public)")
+        log?.info("connected; firmware \(prepared.device.firmwareVersion ?? "unknown", privacy: .public), \(prepared.device.support.description, privacy: .public)")
         resumeWaiters(.success(()))
-        // A change notified while preparing, newer than the state just read, is a real event.
-        if let pending { buttonReported(pending.report, receivedAt: pending.receivedAt) }
+        // Records notified while preparing: those newer than the state just read are real events.
+        for item in pending { inputReported(item.attribute, value: item.value, receivedAt: item.receivedAt) }
     }
 
     private func disconnected(_ id: UUID) {
@@ -524,48 +547,47 @@ public final class XRCRemote {
     private func valueUpdated(_ id: UUID, attribute: UUID, value: Data, receivedAt: ContinuousClock.Instant) {
         guard var current = link, current.id == id else { return }
         guard current.isReady else {
-            // While preparing, keep the latest Button report: it is compared with the state read at the
-            // end of the preparation. Other notifications are ignored.
-            if attribute == XRCProtocol.button, let report = ButtonReport(value) {
-                current.pendingButton = (report, receivedAt)
+            // While preparing, keep input notifications; they are applied once the initial state is known.
+            if engineAttributes.contains(attribute), current.pending.count < Self.pendingLimit {
+                current.pending.append((attribute, value, receivedAt))
                 link = current
             }
             return
         }
-        if attribute == XRCProtocol.button, current.isModern, let report = ButtonReport(value) {
-            buttonReported(report, receivedAt: receivedAt)
-        }
+        inputReported(attribute, value: value, receivedAt: receivedAt)
         maintenance?.deliver(value, from: attribute)
     }
 
-    /// Applies a Button report from the public protocol, using its sequence number: a report equal to or
-    /// older than the last one (gap of 0, or more than half the sequence space) is ignored.
-    private func buttonReported(_ report: ButtonReport, receivedAt: ContinuousClock.Instant) {
-        guard var current = link, current.isReady, current.isModern else { return }
-        if let last = current.lastSequence {
-            let gap = report.sequence &- last
-            guard gap != 0, gap < 128 else { return }   // duplicate or older notification
-            if gap > 1 { log?.notice("button: \(Int(gap) - 1, privacy: .public) change(s) not received") }
+    /// Applies an input notification of the ready connection. The only place events are produced.
+    private func inputReported(_ attribute: UUID, value: Data, receivedAt: ContinuousClock.Instant) {
+        guard var current = link, current.isReady else { return }
+        let outputs: [Inputs.Output]
+        switch (current.generation, attribute) {
+        case (.legacy21, GATT.event):
+            outputs = current.inputs.applyLegacy(value)
+        case (.v22, GATT.inputEvents):
+            guard let record = InputEventRecord(value) else { return }
+            let before = current.inputs
+            outputs = current.inputs.apply(record).map { [$0] } ?? []
+            if before.lastSequence != current.inputs.lastSequence, let last = before.lastSequence,
+               record.sequence &- last > 1 {
+                log?.notice("\(Int(record.sequence &- last) - 1, privacy: .public) input event(s) not received")
+            }
+        default:
+            return
         }
-        var missed = current.missedSinceDelivered
-        if let last = current.lastSequence { missed += Int(report.sequence &- last) - 1 }
-        current.lastSequence = report.sequence
-        current.missedSinceDelivered = missed
         link = current
-        let sequence = XRCEventSequence(number: Int(report.sequence), missedBefore: missed)
-        if applyButton(report.isPressed, receivedAt: receivedAt, sequence: sequence) {
-            link?.missedSinceDelivered = 0
+        publishInputs()
+        for output in outputs {
+            hub.yield(XRCEvent(kind: output.kind, receivedAt: receivedAt, sequence: output.sequence))
         }
     }
 
-    /// The only place button events are produced: an event is emitted only on a change of state.
-    /// Returns true if an event was emitted.
-    @discardableResult
-    func applyButton(_ pressed: Bool, receivedAt: ContinuousClock.Instant, sequence: XRCEventSequence? = nil) -> Bool {
-        guard pressed != isButtonPressed else { return false }
-        isButtonPressed = pressed
-        hub.yield(XRCEvent(kind: pressed ? .buttonPressed : .buttonReleased, receivedAt: receivedAt, sequence: sequence))
-        return true
+    /// Copies the connection's input states to the observable properties.
+    private func publishInputs() {
+        let inputs = link?.inputs
+        if isButtonPressed != inputs?.button { isButtonPressed = inputs?.button }
+        if isMagnetDetected != inputs?.magnet { isMagnetDetected = inputs?.magnet }
     }
 
     // MARK: Waiters
@@ -595,8 +617,7 @@ public final class XRCRemote {
         log?.info("selected remote removed outside the app")
         selection = nil
         backend.store.selection = nil
-        firmwareVersion = nil
-        isFirmwareUpdateRequired = false
+        device = nil
         cancelTimers()
         endLink()
         backend.central.cancelConnection(id)

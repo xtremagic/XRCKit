@@ -64,7 +64,7 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
         wantsScan = true
         guard let manager, manager.state == .poweredOn, !manager.isScanning else { return }
         manager.scanForPeripherals(
-            withServices: [CBUUID.xrc(XRCProtocol.service)],
+            withServices: [CBUUID.xrc(GATT.service)],
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
     }
 
@@ -263,9 +263,9 @@ extension CoreBluetoothCentral: @preconcurrency CBCentralManagerDelegate {
         guard rssi != 127 else { return }   // 127: value unavailable
         let name = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name ?? "XRC"
         let serviceData = advertisementData[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data]
-        let marker = serviceData?[CBUUID.xrc(XRCProtocol.service)]?.first ?? 0
+        let marker = serviceData?[CBUUID.xrc(GATT.service)]?.first ?? 0
         onEvent?(.discovered(id: peripheral.identifier, name: name,
-                             isButtonHeld: marker & XRCProtocol.buttonHeldMarker != 0, signalStrength: rssi))
+                             isButtonHeld: marker & GATT.buttonHeldMarker != 0, signalStrength: rssi))
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
@@ -342,7 +342,7 @@ extension CBUUID {
     var foundationUUID: UUID {
         let bytes = [UInt8](data)
         switch bytes.count {
-        case 2: return XRCProtocol.bluetoothBaseUUID(UInt16(bytes[0]) << 8 | UInt16(bytes[1]))
+        case 2: return GATT.bluetoothBaseUUID(UInt16(bytes[0]) << 8 | UInt16(bytes[1]))
         case 4:
             let short = String(format: "%02X%02X%02X%02X", bytes[0], bytes[1], bytes[2], bytes[3])
             return UUID(uuidString: "\(short)-0000-1000-8000-00805F9B34FB")!

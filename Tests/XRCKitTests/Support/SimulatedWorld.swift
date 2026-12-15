@@ -6,10 +6,18 @@ import Foundation
 
 /// Firmware behaviour of a simulated remote.
 enum SimulatedFirmware {
-    /// Public protocol: Capabilities, Button, Vibration, Identify and Device Information.
-    case modern(version: String = "2.2.0", major: UInt8 = 2, minor: UInt8 = 2, features: UInt32 = 0b111)
-    /// No public protocol attributes (firmware before 2.2). `extra` lists other attributes it has.
-    case legacy(extra: Set<UUID> = [])
+    /// Protocol 2.2 (revised): Device Information, Capabilities, Input State, Input Events and the command
+    /// characteristics of the features declared.
+    case v22(version: String = "2.2.0", major: UInt8 = 2, minor: UInt8 = 2, features: UInt32 = SimulatedFirmware.allFeatures)
+    /// Firmware 2.1.x as in the XRCFirmware source: Event, LED, haptics, motion, screen text, screen image
+    /// and the update service whose Status reports `version`. `version: nil` is the developer's v2.1 build:
+    /// no update service, no screen image.
+    case legacy(version: String? = "2.1.2")
+    /// Attributes only; nothing XRCKit knows.
+    case unknown
+
+    static let legacy212 = SimulatedFirmware.legacy(version: "2.1.2")
+    static let allFeatures: UInt32 = 0b1111_1111_1111
 }
 
 @MainActor
@@ -19,14 +27,25 @@ final class SimulatedRemote {
     var firmware: SimulatedFirmware
     var isInRange = true
     var signalStrength = -60
+    /// Physical states.
     private(set) var isButtonPressed = false
+    private(set) var isMagnetPresent = false
+    /// Protocol 2.2: sequence number of the last event, boot identifier, milliseconds since boot.
     private(set) var sequence: UInt8 = 0
+    private(set) var bootID: UInt32 = 0x1000
+    var uptime: UInt32 = 0
+    /// Firmware 2.1.x: the Event value, `nil` until the first change since boot.
+    private(set) var eventState: UInt8?
+    /// Firmware 2.1.x: while a vibration plays, the firmware's loop is blocked: input notifications wait.
+    private(set) var isVibrating = false
+    private var heldNotifications: [(UUID, Data)] = []
     /// Error returned by the next write (then cleared).
     var nextWriteError: XRCError?
     /// Number of upcoming reads that fail.
     var failingReads = 0
-    /// Called after the Button value has been read for a central, before the read completes.
-    var afterButtonRead: (() -> Void)?
+    /// Called after the input state has been read for a central (Input State or Event), before the read
+    /// completes.
+    var afterInputStateRead: (() -> Void)?
     /// Attributes beyond those of its firmware (maintenance tests).
     var extraAttributes: Set<UUID> = []
     /// Values returned by reads of attributes other than the public ones.
@@ -40,42 +59,134 @@ final class SimulatedRemote {
     }
 
     var attributes: Set<UUID> {
+        let commands: Set<UUID> = [GATT.freeHaptic, GATT.hapticSequence, GATT.playHaptic, GATT.screenText,
+                                   GATT.accelerometer, GATT.gyroscope]
         switch firmware {
-        case .modern:
-            extraAttributes.union([XRCProtocol.capabilities, XRCProtocol.button, XRCProtocol.vibration,
-                                   XRCProtocol.identify, XRCProtocol.firmwareRevision])
-        case .legacy(let extra):
-            extraAttributes.union(extra)
+        case .v22:
+            return extraAttributes.union(commands).union([GATT.screenImage, GATT.firmwareRevision, GATT.capabilities,
+                                                          GATT.inputState, GATT.inputEvents, GATT.clock])
+        case .legacy(let version):
+            let led = UUID(uuidString: "88100A4D-1F98-4AB7-9151-8B3FFB990168")!
+            var all = extraAttributes.union(commands).union([GATT.event, led])
+            if version != nil { all.formUnion([GATT.screenImage, GATT.updateStatus]) }
+            return all
+        case .unknown:
+            return extraAttributes.union([GATT.freeHaptic])
         }
     }
 
+    var isLegacy: Bool { if case .legacy = firmware { true } else { false } }
+
     func value(of attribute: UUID) -> Data? {
         switch (firmware, attribute) {
-        case (.modern(_, let major, let minor, let features), XRCProtocol.capabilities):
-            Data([major, minor, UInt8(features & 0xFF), UInt8(features >> 8 & 0xFF),
-                  UInt8(features >> 16 & 0xFF), UInt8(features >> 24)])
-        case (.modern(let version, _, _, _), XRCProtocol.firmwareRevision):
+        case (.v22(_, let major, let minor, let features), GATT.capabilities):
+            CapabilitiesRecord(major: major, minor: minor, features: features).data
+        case (.v22(let version, _, _, _), GATT.firmwareRevision):
             Data(version.utf8)
-        case (.modern, XRCProtocol.button):
-            ButtonReport(isPressed: isButtonPressed, sequence: sequence).data
+        case (.v22, GATT.inputState):
+            InputStateRecord(button: isButtonPressed, magnet: isMagnetPresent, sequence: sequence, bootID: bootID).data
+        case (.legacy, GATT.event):
+            eventState.map { Data([$0]) } ?? Data()
+        case (.legacy(let version?), GATT.updateStatus):
+            Data([0, 0, 0, 0, 0, 0, 0, 0, 0, 0] + Array(version.utf8))
         default:
             extraValues[attribute]
         }
     }
 
-    /// Physical press: the firmware increments its sequence number and notifies subscribed centrals.
+    // MARK: Physical actions
+
     func press() { setButton(true) }
     func release() { setButton(false) }
 
     func setButton(_ pressed: Bool) {
         guard pressed != isButtonPressed else { return }
         isButtonPressed = pressed
-        sequence &+= 1
-        world?.notify(from: self, attribute: XRCProtocol.button, value: ButtonReport(isPressed: pressed, sequence: sequence).data)
+        report(.button, state: pressed, legacyBit: 0x01)
     }
 
-    /// Notifies an arbitrary attribute (maintenance tests).
+    func setMagnet(_ present: Bool) {
+        guard present != isMagnetPresent else { return }
+        isMagnetPresent = present
+        report(.magnet, state: present, legacyBit: 0x02)
+    }
+
+    func tap() { pulse(.tap, legacyBit: 0x04) }
+    func doubleTap() { pulse(.doubleTap, legacyBit: 0x08) }
+
+    /// Firmware 2.1.x: the button is held when the remote starts (the press that wakes it): the firmware
+    /// never saw the change, so its Event value doesn't show it.
+    func holdAtBoot() {
+        isButtonPressed = true
+    }
+
+    /// Firmware 2.1.x: a magnet is present when the remote starts.
+    func magnetAtBoot() {
+        isMagnetPresent = true
+    }
+
+    /// Restarts the remote: the connection drops, a new boot begins (2.2: new boot identifier, sequence
+    /// from 0; 2.1.x: Event value empty again).
+    func restart() {
+        leaveRange()
+        bootID &+= 1
+        sequence = 0
+        uptime = 0
+        eventState = nil
+        returnToRange()
+    }
+
+    /// Firmware 2.1.x: the vibration in progress ends; input notifications held meanwhile are sent.
+    func finishVibration() {
+        isVibrating = false
+        let held = heldNotifications
+        heldNotifications = []
+        for (attribute, value) in held { world?.notify(from: self, attribute: attribute, value: value) }
+    }
+
+    private func report(_ kind: InputEventRecord.Kind, state: Bool, legacyBit: UInt8) {
+        if isLegacy {
+            var flags = eventState ?? 0
+            if state { flags |= legacyBit } else { flags &= ~legacyBit }
+            eventState = flags
+            send(Data([flags]), from: GATT.event)
+        } else {
+            sequence &+= 1
+            uptime &+= 10
+            send(InputEventRecord(kind: kind, state: state, sequence: sequence, edgeTime: uptime, bootID: bootID).data(),
+                 from: GATT.inputEvents)
+        }
+    }
+
+    private func pulse(_ kind: InputEventRecord.Kind, legacyBit: UInt8) {
+        if isLegacy {
+            // Set, notified, then cleared without a notification.
+            send(Data([(eventState ?? 0) | legacyBit]), from: GATT.event)
+            if eventState == nil { eventState = 0 }
+        } else {
+            sequence &+= 1
+            uptime &+= 10
+            send(InputEventRecord(kind: kind, state: true, sequence: sequence, edgeTime: uptime, bootID: bootID).data(),
+                 from: GATT.inputEvents)
+        }
+    }
+
+    /// A Button record of this remote (protocol 2.2), for injected notifications.
+    func buttonRecord(_ pressed: Bool, sequence: UInt8) -> Data {
+        InputEventRecord(kind: .button, state: pressed, sequence: sequence, bootID: bootID).data()
+    }
+
+    /// Called by the central for every accepted write.
+    func received(_ data: Data, on attribute: UUID) {
+        if isLegacy, attribute == GATT.freeHaptic { isVibrating = true }
+    }
+
+    /// Notifies an arbitrary attribute (maintenance tests). Held while a 2.1.x vibration plays.
     func send(_ value: Data, from attribute: UUID) {
+        if isVibrating, attribute == GATT.event {
+            heldNotifications.append((attribute, value))
+            return
+        }
         world?.notify(from: self, attribute: attribute, value: value)
     }
 
@@ -100,7 +211,7 @@ final class SimulatedWorld {
     struct WeakCentral { weak var central: SimulatedCentral? }
 
     @discardableResult
-    func add(_ name: String, firmware: SimulatedFirmware = .modern(), id: UUID = UUID()) -> SimulatedRemote {
+    func add(_ name: String, firmware: SimulatedFirmware = .v22(), id: UUID = UUID()) -> SimulatedRemote {
         let remote = SimulatedRemote(id: id, name: name, firmware: firmware)
         remote.world = self
         remotes[remote.id] = remote
@@ -222,8 +333,8 @@ final class SimulatedCentral: XRCCentral {
             throw .communicationFailed("simulated")
         }
         guard let value = remote.value(of: attribute) else { throw .communicationFailed("attribute not found") }
-        if attribute == XRCProtocol.button, let hook = remote.afterButtonRead {
-            remote.afterButtonRead = nil
+        if attribute == GATT.inputState || attribute == GATT.event, let hook = remote.afterInputStateRead {
+            remote.afterInputStateRead = nil
             hook()
             // Like Core Bluetooth, the read response goes back through the main queue, after what is
             // already queued there.
@@ -241,6 +352,7 @@ final class SimulatedCentral: XRCCentral {
             throw error
         }
         writes.append((id, attribute, data))
+        remote.received(data, on: attribute)
     }
 
     func setNotifications(_ enabled: Bool, for attribute: UUID, on id: UUID) async throws(XRCError) {

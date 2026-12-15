@@ -36,7 +36,7 @@ final class AccessorySetupKitPicker: XRCPicker {
         guard await waitUntilActive(), let session else { throw .selectionFailed }
         guard picking == nil else { throw .busy }
         let descriptor = ASDiscoveryDescriptor()
-        descriptor.bluetoothServiceUUID = CBUUID(nsuuid: XRCProtocol.service)
+        descriptor.bluetoothServiceUUID = CBUUID(nsuuid: GATT.service)
         let image = UIImage(systemName: "button.programmable") ?? UIImage()
         let item = ASPickerDisplayItem(name: "XRC", productImage: image, descriptor: descriptor)
         added = nil

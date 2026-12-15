@@ -1,3 +1,5 @@
+import Foundation
+
 /// A simple vibration of the remote.
 public struct XRCVibration: Hashable, Sendable {
     /// How strong the vibration is.
@@ -40,5 +42,17 @@ public struct XRCVibration: Hashable, Sendable {
     var milliseconds: Int {
         let parts = duration.components
         return Int(parts.seconds) * 1000 + Int(parts.attoseconds / 1_000_000_000_000_000)
+    }
+}
+
+extension XRCVibration {
+    /// Free Haptic steps (2.1.x and 2.2): strength 1–3, duration rounded to the nearest 20 ms.
+    var encoded: Data {
+        let level: UInt8 = switch strength {
+        case .light: 1
+        case .medium: 2
+        case .strong: 3
+        }
+        return FreeHapticCodec.encode(level: level, milliseconds: milliseconds)
     }
 }

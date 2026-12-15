@@ -23,7 +23,8 @@ public enum PublicUsage {
     public static func message(for error: XRCError) -> String {
         switch error {
         case .notConnected: "Connect your remote first."
-        case .firmwareUpdateRequired: "Update your remote's firmware."
+        case .unsupported(let feature): "Your remote doesn't support \(feature)."
+        case .incompatibleFirmware: "Update your remote's firmware or this app."
         case .bluetoothUnavailable(let availability): "Bluetooth: \(availability)"
         default: error.description
         }

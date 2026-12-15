@@ -3,9 +3,9 @@
 XRCKit is a Swift package for using an **XRC** Bluetooth LE remote in an iOS app: let the user choose
 their remote, stay connected to it, receive its button presses, and make it vibrate.
 
-> **Status: early development (0.1.0, unreleased).** The API may change before 1.0. XRCKit requires
-> remotes running firmware 2.2 or later, which isn't released yet; with older firmware XRCKit connects
-> but reports that a firmware update is required.
+> **Status: early development (unreleased).** The API may change before 1.0. XRCKit works with remotes
+> running firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements
+> yet; see `device` for what the connected remote offers.
 
 ## Features
 
