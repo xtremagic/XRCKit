@@ -1,0 +1,655 @@
+import Foundation
+import Observation
+import os
+
+/// One XRC remote, chosen by the user, and its connection.
+///
+/// Create one instance per remote you want to use, keep it for as long as you need the remote, and
+/// observe its properties from SwiftUI or UIKit. There is no shared instance.
+///
+/// Nothing happens when you create it: Bluetooth is used only after ``start()``, ``select()`` or
+/// ``nearbyRemotes()``. XRCKit never connects to a remote the user didn't choose, and never falls back
+/// to another remote while the selected one is away.
+@MainActor
+@Observable
+public final class XRCRemote {
+    // MARK: Observable state
+
+    /// The selection mode in use, resolved when the remote was created. Never ``XRCSelectionMode/automatic``.
+    public let selectionMode: XRCSelectionMode
+    /// Whether Bluetooth can be used.
+    public private(set) var availability: XRCAvailability = .notStarted
+    /// The state of the connection to ``selection``.
+    public private(set) var connectionState: XRCConnectionState = .noSelection
+    /// The remote chosen by the user, remembered between launches. `nil` until the user chooses one.
+    public private(set) var selection: XRCRemoteIdentity?
+    /// The latest known state of the button. False while disconnected.
+    public private(set) var isButtonPressed = false
+    /// The firmware version reported by the connected remote (firmware 2.2 or later), or `nil`.
+    public private(set) var firmwareVersion: String?
+    /// True if the connected remote's firmware is too old for XRCKit's features. Commands then throw
+    /// ``XRCError/firmwareUpdateRequired`` and no event is delivered.
+    public private(set) var isFirmwareUpdateRequired = false
+    /// True from the moment the remote accepts a vibration until its requested duration has elapsed.
+    /// XRCKit estimates the end; the remote doesn't report it.
+    public private(set) var isVibrating = false
+
+    // MARK: Private state
+
+    @ObservationIgnored let backend: XRCBackend
+    @ObservationIgnored let hub = EventHub()
+    @ObservationIgnored private let log: Logger?
+    @ObservationIgnored private var isStarted = false
+    @ObservationIgnored private var isActivated = false
+    /// Incremented whenever a connection ends or a new one begins; work from an older connection is dropped.
+    @ObservationIgnored private(set) var epoch = 0
+    @ObservationIgnored private(set) var link: Link?
+    @ObservationIgnored private var preparation: Task<Void, Never>?
+    @ObservationIgnored private var waitingTimer: Task<Void, Never>?
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored private var vibrationTimer: Task<Void, Never>?
+    @ObservationIgnored private var consecutiveFailures = 0
+    @ObservationIgnored private var waiters: [UUID: CheckedContinuation<Result<Void, XRCError>, Never>] = [:]
+    @ObservationIgnored private var waiterTimeouts: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var nearby: NearbySession?
+    @ObservationIgnored var extensions: [ObjectIdentifier: any AnyRemoteExtension] = [:]
+    @ObservationIgnored var extensionHandlers: [UUID: [@MainActor (Data) -> Void]] = [:]
+    /// The links given to extensions for the current connection, by extension type.
+    @ObservationIgnored var extensionLinks: [ObjectIdentifier: ExtensionLink] = [:]
+    @ObservationIgnored var dispatchTime: ContinuousClock.Instant?
+
+    /// How long a connection may take before the state shows ``XRCConnectionState/waitingForRemote``.
+    @ObservationIgnored package var connectingGracePeriod: Duration = .seconds(5)
+
+    struct Link {
+        let id: UUID
+        let epoch: Int
+        let attributes: Set<UUID>
+        var capabilities: XRCCapabilities?
+        var lastSequence: UInt8?
+        var isReady = false
+        /// The latest Button notification received while the connection was being prepared.
+        var pendingButton: (report: ButtonReport, receivedAt: ContinuousClock.Instant)?
+
+        var isModern: Bool { capabilities?.isSupported == true }
+        func supports(_ feature: UInt32, attribute: UUID) -> Bool {
+            isModern && capabilities?.has(feature) == true && attributes.contains(attribute)
+        }
+    }
+
+    // MARK: Creation
+
+    /// Creates a remote. No Bluetooth activity, no permission prompt.
+    public convenience init(configuration: XRCConfiguration = XRCConfiguration()) {
+        let mode = Self.resolve(configuration.selectionMode, infoDictionary: Bundle.main.infoDictionary)
+        let central = CoreBluetoothCentral(
+            restoreIdentifier: configuration.restoresConnectionInBackground ? "XRCKit.central" : nil)
+        self.init(
+            configuration: configuration,
+            resolvedMode: mode,
+            backend: XRCBackend(central: central, picker: Self.makePicker(for: mode), store: UserDefaultsSelectionStore()))
+    }
+
+    package init(configuration: XRCConfiguration, resolvedMode: XRCSelectionMode, backend: XRCBackend) {
+        precondition(resolvedMode != .automatic, "the selection mode must be resolved")
+        self.selectionMode = resolvedMode
+        self.backend = backend
+        self.log = configuration.isLoggingEnabled ? Logger(subsystem: "XRCKit", category: "remote") : nil
+        self.selection = backend.store.selection
+        self.connectionState = selection == nil ? .noSelection : .idle
+        backend.central.onEvent = { [weak self] event in self?.handle(event) }
+        backend.picker?.onKnownRemotes = { [weak self] known in self?.reconcile(known) }
+        backend.picker?.onRemoval = { [weak self] id in self?.removedOutsideApp(id) }
+    }
+
+    package nonisolated static func resolve(_ mode: XRCSelectionMode, infoDictionary: [String: Any]?) -> XRCSelectionMode {
+        guard mode == .automatic else { return mode }
+        #if os(iOS)
+        let supports = infoDictionary?["NSAccessorySetupKitSupports"] as? [String] ?? []
+        return supports.contains("Bluetooth") ? .accessorySetupKit : .coreBluetooth
+        #else
+        return .coreBluetooth
+        #endif
+    }
+
+    private static func makePicker(for mode: XRCSelectionMode) -> (any XRCPicker)? {
+        #if os(iOS) && canImport(AccessorySetupKit)
+        mode == .accessorySetupKit ? AccessorySetupKitPicker() : nil
+        #else
+        nil
+        #endif
+    }
+
+    // MARK: Lifecycle
+
+    /// Connects to the remembered remote, if there is one, and keeps reconnecting to it.
+    ///
+    /// Without a selection, Bluetooth isn't used yet (no permission prompt) and nothing is connected:
+    /// call ``select()``, or ``nearbyRemotes()`` and ``select(_:)``. Calling `start()` again has no
+    /// further effect.
+    public func start() {
+        let wasStarted = isStarted
+        isStarted = true
+        guard selection != nil else { return }
+        activateIfNeeded()
+        // Already started: a connection is established, pending or scheduled.
+        if !wasStarted { requestConnection() }
+    }
+
+    /// Disconnects from the selected remote and stops reconnecting until ``start()`` or a new selection.
+    /// The selection is kept.
+    public func disconnect() {
+        isStarted = false
+        cancelTimers()
+        let id = selection?.id
+        endLink()
+        if let id { backend.central.cancelConnection(id) }
+        connectionState = selection == nil ? .noSelection : .idle
+        resumeWaiters(.failure(.notConnected))
+        log?.info("disconnected on request")
+    }
+
+    /// Forgets the selected remote: disconnects, and XRCKit no longer remembers or reconnects to it.
+    ///
+    /// In ``XRCSelectionMode/accessorySetupKit`` mode the remote is also removed from the system's list of
+    /// accessories, which may affect other apps that use it; the system may ask the user to confirm.
+    public func forget() {
+        guard let old = selection else { return }
+        // Record the intent before cancelling: the cancellation reports a disconnection.
+        selection = nil
+        backend.store.selection = nil
+        firmwareVersion = nil
+        isFirmwareUpdateRequired = false
+        cancelTimers()
+        endLink()
+        backend.central.cancelConnection(old.id)
+        if selectionMode == .accessorySetupKit, let picker = backend.picker {
+            Task { await picker.remove(old.id) }
+        }
+        connectionState = .noSelection
+        resumeWaiters(.failure(.noSelection))
+        log?.info("selection forgotten")
+    }
+
+    /// Waits until the selected remote is connected and ready.
+    /// - Throws: ``XRCError/noSelection``, ``XRCError/notConnected`` if XRCKit isn't started,
+    ///   ``XRCError/timedOut``, or ``XRCError/cancelled`` if the calling task is cancelled.
+    public func waitUntilConnected(timeout: Duration) async throws(XRCError) {
+        if connectionState == .connected { return }
+        guard selection != nil else { throw .noSelection }
+        if availability == .unauthorized || availability == .unsupported { throw .bluetoothUnavailable(availability) }
+        guard isStarted else { throw .notConnected }
+        let id = UUID()
+        let result: Result<Void, XRCError> = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(returning: .failure(.cancelled))
+                    return
+                }
+                waiters[id] = continuation
+                waiterTimeouts[id] = Task { [weak self] in
+                    try? await Task.sleep(for: timeout)
+                    guard !Task.isCancelled else { return }
+                    self?.resumeWaiter(id, with: .failure(.timedOut))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resumeWaiter(id, with: .failure(.cancelled)) }
+        }
+        try result.get()
+    }
+
+    // MARK: Selection
+
+    /// Shows the system accessory picker and connects to the remote the user chooses
+    /// (``XRCSelectionMode/accessorySetupKit`` mode).
+    ///
+    /// The previously selected remote, if any, is released. If the user closes the picker, the current
+    /// selection is kept and ``XRCError/selectionCancelled`` is thrown.
+    @discardableResult
+    public func select() async throws(XRCError) -> XRCRemoteIdentity {
+        guard selectionMode == .accessorySetupKit else { throw .wrongSelectionMode }
+        guard let picker = backend.picker else { throw .bluetoothUnavailable(.unsupported) }
+        activateIfNeeded()
+        let identity = try await picker.pick()
+        adopt(identity)
+        return identity
+    }
+
+    /// Remotes advertising nearby, strongest signal first (``XRCSelectionMode/coreBluetooth`` mode).
+    ///
+    /// Scanning runs while the stream is consumed and stops when it ends. A new call ends the previous
+    /// stream. Remotes not seen for a few seconds leave the list. In AccessorySetupKit mode the stream
+    /// ends immediately.
+    public func nearbyRemotes() -> AsyncStream<[XRCNearbyRemote]> {
+        let (stream, continuation) = AsyncStream<[XRCNearbyRemote]>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        guard selectionMode == .coreBluetooth else {
+            continuation.finish()
+            return stream
+        }
+        endNearbySession()
+        activateIfNeeded()
+        let session = NearbySession(continuation: continuation)
+        nearby = session
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in self?.endNearbySession(session) }
+        }
+        session.pruning = Task { [weak self, session] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else {
+                    // The remote is gone: end the stream instead of leaving its consumer waiting.
+                    session.continuation.finish()
+                    return
+                }
+                self.pruneNearby()
+            }
+        }
+        backend.central.startScan()
+        return stream
+    }
+
+    /// Selects a remote from ``nearbyRemotes()`` and connects to it (``XRCSelectionMode/coreBluetooth`` mode).
+    /// Ends the nearby scan. The previously selected remote, if any, is released.
+    public func select(_ remote: XRCNearbyRemote) async throws(XRCError) {
+        guard selectionMode == .coreBluetooth else { throw .wrongSelectionMode }
+        endNearbySession()
+        adopt(XRCRemoteIdentity(id: remote.id, name: remote.name))
+    }
+
+    // MARK: Events and commands
+
+    /// A new, independent stream of events from the selected remote.
+    ///
+    /// Each call returns a separate stream; give each consumer its own. Events are delivered in order.
+    /// An event that waited longer than `maximumAge` between its arrival in XRCKit and its reading by your
+    /// code is dropped rather than delivered late (`nil` keeps every event). The age doesn't include the
+    /// time before the notification reached the device: the remote doesn't timestamp events.
+    /// Each stream keeps at most the 32 most recent unread events.
+    public func events(maximumAge: Duration? = .seconds(1)) -> AsyncStream<XRCEvent> {
+        hub.subscribe(maximumAge: maximumAge)
+    }
+
+    /// Makes the remote vibrate.
+    /// - Throws: ``XRCError/notConnected``, ``XRCError/firmwareUpdateRequired``, ``XRCError/busy`` if a
+    ///   vibration is already playing, or ``XRCError/communicationFailed(_:)``.
+    public func vibrate(_ vibration: XRCVibration = .standard) async throws(XRCError) {
+        let current = try readyLink()
+        guard current.supports(XRCCapabilities.vibrationFeature, attribute: XRCProtocol.vibration) else {
+            throw .firmwareUpdateRequired
+        }
+        try await backend.central.write(vibration.encoded, to: XRCProtocol.vibration, on: current.id)
+        guard epoch == current.epoch else { return }
+        isVibrating = true
+        vibrationTimer?.cancel()
+        let token = current.epoch
+        vibrationTimer = Task { [weak self] in
+            try? await Task.sleep(for: vibration.duration)
+            guard !Task.isCancelled, let self, self.epoch == token else { return }
+            self.isVibrating = false
+        }
+    }
+
+    /// Asks the remote to show which one it is: three short pulses, and its name if it has a display.
+    public func identify() async throws(XRCError) {
+        let current = try readyLink()
+        guard current.supports(XRCCapabilities.identifyFeature, attribute: XRCProtocol.identify) else {
+            throw .firmwareUpdateRequired
+        }
+        try await backend.central.write(Data([0x01]), to: XRCProtocol.identify, on: current.id)
+    }
+
+    private func readyLink() throws(XRCError) -> Link {
+        guard availability == .poweredOn || availability == .notStarted else { throw .bluetoothUnavailable(availability) }
+        guard selection != nil else { throw .noSelection }
+        guard let link, link.isReady else { throw .notConnected }
+        return link
+    }
+
+    // MARK: Connection management
+
+    private func activateIfNeeded() {
+        guard !isActivated else { return }
+        isActivated = true
+        backend.picker?.activate()
+        backend.central.activate()
+    }
+
+    private func adopt(_ identity: XRCRemoteIdentity) {
+        let old = selection
+        if old?.id == identity.id, isStarted, link != nil { return }
+        // Record the intent before cancelling the previous remote: the cancellation reports a disconnection.
+        selection = identity
+        backend.store.selection = identity
+        isStarted = true
+        if let old, old.id != identity.id {
+            firmwareVersion = nil
+            isFirmwareUpdateRequired = false
+            cancelTimers()
+            endLink()
+            backend.central.cancelConnection(old.id)
+        }
+        consecutiveFailures = 0
+        log?.info("remote selected")
+        activateIfNeeded()
+        requestConnection()
+    }
+
+    /// Asks Bluetooth to connect to the selected remote. After a lost connection the state stays
+    /// ``XRCConnectionState/waitingForRemote`` until the remote is back.
+    private func requestConnection(afterLoss: Bool = false) {
+        guard isStarted, let selection, link == nil else { return }
+        if availability == .notStarted {
+            // Bluetooth is being activated; the connection is requested once it is on.
+            connectionState = .connecting
+            return
+        }
+        guard availability == .poweredOn, !afterLoss else {
+            connectionState = .waitingForRemote
+            if availability == .poweredOn { backend.central.connect(selection.id) }
+            return
+        }
+        connectionState = .connecting
+        backend.central.connect(selection.id)
+        startWaitingTimer()
+    }
+
+    private func startWaitingTimer() {
+        waitingTimer?.cancel()
+        let token = epoch
+        let grace = connectingGracePeriod
+        waitingTimer = Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            guard !Task.isCancelled, let self, self.epoch == token, self.connectionState == .connecting else { return }
+            self.connectionState = .waitingForRemote
+        }
+    }
+
+    private func scheduleReconnect() {
+        reconnectTask?.cancel()
+        guard isStarted, selection != nil else { return }
+        connectionState = .waitingForRemote
+        consecutiveFailures += 1
+        // An unexpected disconnection is retried at once; repeated failures back off up to 10 s.
+        let delay: Duration = consecutiveFailures <= 1 ? .zero : .seconds(min(10, 1 << min(consecutiveFailures - 2, 4)))
+        let token = epoch
+        reconnectTask = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled, let self, self.epoch == token else { return }
+            self.requestConnection(afterLoss: true)
+        }
+    }
+
+    private func cancelTimers() {
+        waitingTimer?.cancel()
+        reconnectTask?.cancel()
+        vibrationTimer?.cancel()
+        waitingTimer = nil
+        reconnectTask = nil
+        vibrationTimer = nil
+    }
+
+    /// Ends the current connection's state. Never emits an event.
+    private func endLink() {
+        epoch += 1
+        preparation?.cancel()
+        preparation = nil
+        link = nil
+        isButtonPressed = false
+        isVibrating = false
+        extensionHandlers = [:]
+        let links = extensionLinks
+        extensionLinks = [:]
+        // Only extensions that were prepared for this connection are told that it closed.
+        for (key, extensionLink) in links {
+            extensionLink.close()
+            extensions[key]?.linkDidClose()
+        }
+    }
+
+    // MARK: Bluetooth events
+
+    private func handle(_ event: XRCCentralEvent) {
+        switch event {
+        case .availabilityChanged(let value):
+            availabilityChanged(value)
+        case let .discovered(id, name, held, strength):
+            nearby?.update(XRCNearbyRemote(id: id, name: name, isButtonHeld: held, signalStrength: strength))
+        case let .connected(id, attributes):
+            connected(id, attributes: attributes)
+        case .connectionFailed(let id):
+            guard id == selection?.id, link == nil else { return }
+            log?.error("connection failed")
+            scheduleReconnect()
+        case .disconnected(let id):
+            disconnected(id)
+        case let .valueUpdated(id, attribute, value, receivedAt):
+            valueUpdated(id, attribute: attribute, value: value, receivedAt: receivedAt)
+        }
+    }
+
+    private func availabilityChanged(_ value: XRCAvailability) {
+        let old = availability
+        availability = value
+        log?.info("availability \(value.description, privacy: .public)")
+        if value != .poweredOn {
+            if link != nil { endLink() }
+            waitingTimer?.cancel()
+            reconnectTask?.cancel()
+            if selection == nil {
+                connectionState = .noSelection
+            } else {
+                connectionState = isStarted ? .waitingForRemote : .idle
+            }
+            if value == .unauthorized || value == .unsupported { resumeWaiters(.failure(.bluetoothUnavailable(value))) }
+        } else if old != .poweredOn {
+            if nearby != nil { backend.central.startScan() }
+            requestConnection()
+        }
+    }
+
+    private func connected(_ id: UUID, attributes: Set<UUID>) {
+        // Rule: never adopt a connection to a remote that isn't the selected one.
+        guard isStarted, id == selection?.id else {
+            backend.central.cancelConnection(id)
+            return
+        }
+        if let link, link.id == id { return }   // duplicate report
+        waitingTimer?.cancel()
+        epoch += 1
+        link = Link(id: id, epoch: epoch, attributes: attributes)
+        connectionState = .connecting
+        let token = epoch
+        preparation = Task { [weak self] in await self?.prepare(token) }
+    }
+
+    /// Reads what the remote supports and its current state. No event is emitted for the initial state.
+    private func prepare(_ token: Int) async {
+        guard let current = link, current.epoch == token else { return }
+        let central = backend.central
+        var capabilities: XRCCapabilities?
+        var version: String?
+        var initialButton: ButtonReport?
+        do throws(XRCError) {
+            if current.attributes.contains(XRCProtocol.capabilities) {
+                capabilities = XRCCapabilities(try await central.read(XRCProtocol.capabilities, on: current.id))
+            }
+            if current.attributes.contains(XRCProtocol.firmwareRevision) {
+                let data = try await central.read(XRCProtocol.firmwareRevision, on: current.id)
+                version = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .controlCharacters.union(.whitespaces))
+            }
+            if let capabilities, capabilities.isSupported, capabilities.has(XRCCapabilities.buttonFeature),
+               current.attributes.contains(XRCProtocol.button) {
+                try await central.setNotifications(true, for: XRCProtocol.button, on: current.id)
+                initialButton = ButtonReport(try await central.read(XRCProtocol.button, on: current.id))
+            }
+        } catch {
+            guard epoch == token else { return }
+            log?.error("preparation failed: \(error.description, privacy: .public)")
+            // Drop this connection; the disconnection that follows retries with back-off.
+            central.cancelConnection(current.id)
+            return
+        }
+        guard epoch == token, var ready = link else { return }
+        ready.capabilities = capabilities
+        ready.lastSequence = initialButton?.sequence
+        ready.isReady = true
+        let pending = ready.pendingButton
+        ready.pendingButton = nil
+        link = ready
+        consecutiveFailures = 0
+        firmwareVersion = (version?.isEmpty == false) ? version : nil
+        isButtonPressed = initialButton?.isPressed ?? false
+        isFirmwareUpdateRequired = !ready.isModern && !extensions.values.contains { $0.handlesLegacyFirmware }
+        connectionState = .connected
+        log?.info("connected; protocol \(capabilities.map { "\($0.major).\($0.minor)" } ?? "legacy", privacy: .public)")
+        resumeWaiters(.success(()))
+        // A change notified while preparing, newer than the state just read, is a real event.
+        if let pending { buttonReported(pending.report, receivedAt: pending.receivedAt) }
+        for (key, item) in extensions where epoch == token {
+            prepareExtension(key, item, epoch: token)
+        }
+    }
+
+    func prepareExtension(_ key: ObjectIdentifier, _ item: any AnyRemoteExtension, epoch token: Int) {
+        let extensionLink = ExtensionLink(remote: self, epoch: token)
+        extensionLinks[key] = extensionLink
+        item.prepare(extensionLink)
+    }
+
+    private func disconnected(_ id: UUID) {
+        guard id == selection?.id else { return }
+        let wasLinked = link != nil
+        endLink()
+        if isStarted {
+            if wasLinked { log?.info("remote disconnected") }
+            scheduleReconnect()
+        } else {
+            connectionState = .idle
+        }
+    }
+
+    private func valueUpdated(_ id: UUID, attribute: UUID, value: Data, receivedAt: ContinuousClock.Instant) {
+        guard var current = link, current.id == id else { return }
+        guard current.isReady else {
+            // While preparing, keep the latest Button report: it is compared with the state read at the
+            // end of the preparation. Other notifications are ignored.
+            if attribute == XRCProtocol.button, let report = ButtonReport(value) {
+                current.pendingButton = (report, receivedAt)
+                link = current
+            }
+            return
+        }
+        if attribute == XRCProtocol.button, current.isModern {
+            guard let report = ButtonReport(value) else { return }
+            buttonReported(report, receivedAt: receivedAt)
+            return
+        }
+        guard let handlers = extensionHandlers[attribute] else { return }
+        dispatchTime = receivedAt
+        defer { dispatchTime = nil }
+        for handler in handlers { handler(value) }
+    }
+
+    /// Applies a Button report from the public protocol, using its sequence number: a report equal to or
+    /// older than the last one (gap of 0, or more than half the sequence space) is ignored.
+    private func buttonReported(_ report: ButtonReport, receivedAt: ContinuousClock.Instant) {
+        guard var current = link, current.isReady, current.isModern else { return }
+        if let last = current.lastSequence {
+            let gap = report.sequence &- last
+            guard gap != 0, gap < 128 else { return }   // duplicate or older notification
+            if gap > 1 { log?.notice("button: \(Int(gap) - 1, privacy: .public) change(s) not received") }
+        }
+        current.lastSequence = report.sequence
+        link = current
+        applyButton(report.isPressed, receivedAt: receivedAt)
+    }
+
+    /// The only place button events are produced: an event is emitted only on a change of state.
+    func applyButton(_ pressed: Bool, receivedAt: ContinuousClock.Instant) {
+        guard pressed != isButtonPressed else { return }
+        isButtonPressed = pressed
+        hub.yield(.init(event: pressed ? .buttonPressed : .buttonReleased, receivedAt: receivedAt))
+    }
+
+    func setFirmwareUpdateRequired(_ value: Bool) {
+        if isFirmwareUpdateRequired != value { isFirmwareUpdateRequired = value }
+    }
+
+    // MARK: Waiters
+
+    private func resumeWaiter(_ id: UUID, with result: Result<Void, XRCError>) {
+        waiterTimeouts.removeValue(forKey: id)?.cancel()
+        waiters.removeValue(forKey: id)?.resume(returning: result)
+    }
+
+    private func resumeWaiters(_ result: Result<Void, XRCError>) {
+        let all = waiters
+        waiters = [:]
+        for timeout in waiterTimeouts.values { timeout.cancel() }
+        waiterTimeouts = [:]
+        for continuation in all.values { continuation.resume(returning: result) }
+    }
+
+    // MARK: Accessory list (AccessorySetupKit)
+
+    private func reconcile(_ known: [XRCRemoteIdentity]) {
+        guard let selection, !known.contains(where: { $0.id == selection.id }) else { return }
+        removedOutsideApp(selection.id)
+    }
+
+    private func removedOutsideApp(_ id: UUID) {
+        guard id == selection?.id else { return }
+        log?.info("selected remote removed outside the app")
+        selection = nil
+        backend.store.selection = nil
+        firmwareVersion = nil
+        isFirmwareUpdateRequired = false
+        cancelTimers()
+        endLink()
+        backend.central.cancelConnection(id)
+        connectionState = .noSelection
+        resumeWaiters(.failure(.noSelection))
+    }
+
+    // MARK: Nearby remotes
+
+    private func endNearbySession(_ session: NearbySession? = nil) {
+        guard let current = nearby, session == nil || current === session else { return }
+        nearby = nil
+        current.pruning?.cancel()
+        current.continuation.finish()
+        backend.central.stopScan()
+    }
+
+    private func pruneNearby() {
+        nearby?.prune(olderThan: .seconds(4))
+    }
+}
+
+/// One nearby-remotes stream.
+@MainActor
+final class NearbySession {
+    let continuation: AsyncStream<[XRCNearbyRemote]>.Continuation
+    var pruning: Task<Void, Never>?
+    private var entries: [UUID: (remote: XRCNearbyRemote, seen: ContinuousClock.Instant)] = [:]
+
+    init(continuation: AsyncStream<[XRCNearbyRemote]>.Continuation) {
+        self.continuation = continuation
+    }
+
+    func update(_ remote: XRCNearbyRemote) {
+        entries[remote.id] = (remote, .now)
+        publish()
+    }
+
+    func prune(olderThan age: Duration) {
+        let before = entries.count
+        entries = entries.filter { ContinuousClock.now - $0.value.seen <= age }
+        if entries.count != before { publish() }
+    }
+
+    private func publish() {
+        continuation.yield(entries.values.map(\.remote).sorted { $0.signalStrength > $1.signalStrength })
+    }
+}

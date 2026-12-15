@@ -1,0 +1,63 @@
+import Foundation
+
+/// The Bluetooth layer seen by the engine. `package`: tests provide their own implementation; apps and
+/// other packages can't see it.
+@MainActor
+package protocol XRCCentral: AnyObject {
+    var onEvent: (@MainActor (XRCCentralEvent) -> Void)? { get set }
+    /// Starts using Bluetooth (may show the permission prompt in CoreBluetooth mode).
+    func activate()
+    func startScan()
+    func stopScan()
+    /// Requests a connection by identifier. Like Core Bluetooth, it doesn't time out: it completes when the
+    /// remote is reachable, or reports a failure.
+    func connect(_ id: UUID)
+    /// Cancels a connection or a pending connection. A connected remote is then reported as disconnected.
+    func cancelConnection(_ id: UUID)
+    func read(_ attribute: UUID, on id: UUID) async throws(XRCError) -> Data
+    func write(_ data: Data, to attribute: UUID, on id: UUID) async throws(XRCError)
+    func setNotifications(_ enabled: Bool, for attribute: UUID, on id: UUID) async throws(XRCError)
+}
+
+package enum XRCCentralEvent: Sendable {
+    case availabilityChanged(XRCAvailability)
+    case discovered(id: UUID, name: String, isButtonHeld: Bool, signalStrength: Int)
+    /// Connected, and the attributes of the remote have been discovered.
+    case connected(id: UUID, attributes: Set<UUID>)
+    case connectionFailed(id: UUID)
+    case disconnected(id: UUID)
+    /// A notification. `receivedAt` is taken as soon as Bluetooth delivers it to XRCKit.
+    case valueUpdated(id: UUID, attribute: UUID, value: Data, receivedAt: ContinuousClock.Instant)
+}
+
+/// System accessory picker (AccessorySetupKit) or a test double.
+@MainActor
+package protocol XRCPicker: AnyObject {
+    /// Called with the remotes the system still lists for this app, after activation.
+    var onKnownRemotes: (@MainActor ([XRCRemoteIdentity]) -> Void)? { get set }
+    /// Called when the user removes a remote outside the app (Settings).
+    var onRemoval: (@MainActor (UUID) -> Void)? { get set }
+    func activate()
+    func pick() async throws(XRCError) -> XRCRemoteIdentity
+    func remove(_ id: UUID) async
+}
+
+/// Where the selection is remembered between launches.
+@MainActor
+package protocol XRCSelectionStore: AnyObject {
+    var selection: XRCRemoteIdentity? { get set }
+}
+
+/// The Bluetooth layer, picker and store used by an ``XRCRemote``.
+@MainActor
+package struct XRCBackend {
+    package var central: any XRCCentral
+    package var picker: (any XRCPicker)?
+    package var store: any XRCSelectionStore
+
+    package init(central: any XRCCentral, picker: (any XRCPicker)?, store: any XRCSelectionStore) {
+        self.central = central
+        self.picker = picker
+        self.store = store
+    }
+}
