@@ -2,7 +2,7 @@ import SwiftUI
 import XRCKit
 
 struct LiveEventsScreen: View {
-    let model: DemoModel
+    @Bindable var model: DemoModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var remote: XRCRemote { model.remote }
@@ -33,6 +33,8 @@ struct LiveEventsScreen: View {
                                   value: "\(model.counts[.doubleTap, default: 0])", isUnknown: false,
                                   pulse: model.pulses[.doubleTap, default: 0])
                     }
+
+                    tapModeView
 
                     countersView
 
@@ -67,6 +69,28 @@ struct LiveEventsScreen: View {
         case false?: "Not detected"
         case nil: "Unknown"
         }
+    }
+
+    private var tapModeView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Taps")
+                .font(.headline)
+            Picker("Tap mode", selection: $model.tapMode) {
+                ForEach(XRCTapMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text(model.tapMode.summary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("The log shows, for each tap, how long after its reception it was delivered.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var countersView: some View {

@@ -111,6 +111,28 @@ extension XRCFeature {
     }
 }
 
+extension XRCTapMode {
+    var title: String {
+        switch self {
+        case .exclusive: "Exclusive"
+        case .immediate: "Immediate"
+        @unknown default: description.capitalized
+        }
+    }
+
+    /// What the mode does, for developers comparing them.
+    var summary: String {
+        switch self {
+        case .exclusive:
+            "One event per gesture. A double tap arrives alone, at once. A tap arrives about 350 ms after it is received, once it can't be the start of a double tap."
+        case .immediate:
+            "Taps arrive at once, as the remote reports them. With firmware 2.1, a double tap comes after a tap for its first touch."
+        @unknown default:
+            description
+        }
+    }
+}
+
 extension XRCEvent.Kind {
     var title: String {
         switch self {

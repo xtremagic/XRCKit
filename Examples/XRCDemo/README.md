@@ -32,7 +32,7 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | Tab | Content | XRCKit API |
 | --- | --- | --- |
 | Remote | Bluetooth state, Choose Remote…, Connect, Disconnect, Forget, firmware version and support, capabilities, vibration, Identify Remote | `availability`, `select()`, `start()`, `disconnect()`, `forget()`, `connectionState`, `selection`, `device`, `lastDisconnection`, `vibrate(_:)`, `identify()`, `isVibrating` |
-| Live Events | The button (pressed, released or unknown), the magnet, taps and double taps, a counter per event | `isButtonPressed`, `isMagnetDetected`, `events(maximumAge:)` |
+| Live Events | The button (pressed, released or unknown), the magnet, taps and double taps, a counter per event; the tap mode (Exclusive or Immediate) | `isButtonPressed`, `isMagnetDetected`, `events(maximumAge:taps:)`, `XRCTapMode` |
 | Log | Events and state changes, newest first; copy, share, clear; the last 500 entries | `XRCEvent.receivedAt`, `occurredAt`, `sequence` |
 
 - **Selection** uses AccessorySetupKit (`NSAccessorySetupKitSupports` and `NSAccessorySetupBluetoothServices`
@@ -46,6 +46,10 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 - **Times are reception times.** The log shows when the iPhone received each event. A physical time is
   shown, marked *physical*, only when the remote provides one (`occurredAt`); firmware 2.1.x doesn't. An
   event that reached the app 100 ms or more after its reception says so.
+- **Tap modes.** The Live Events tab switches the event stream between `XRCTapMode.exclusive` (the
+  default: one event per gesture, a tap delivered about 350 ms after its reception) and `.immediate` (taps
+  as the remote reports them). The change is logged, and each tap or double tap in the log says how long
+  after its reception it was delivered, to compare the modes.
 - **No background mode.** While XRCDemo is suspended (in the background, iPhone locked), it receives nothing.
   If the system holds the remote's notifications and delivers them when the app resumes, their reception
   time is the time of that delivery, not of the press. See XRCKit's *Events and timing*.
@@ -60,4 +64,4 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | `XRCDemo/Model/Presentation.swift` | Titles, symbols and colours for XRCKit's values |
 | `XRCDemo/Views/` | One file per tab, plus shared components |
 | `Config/` | `XRCDemo.xcconfig` (shared settings), `Info.plist` (AccessorySetupKit keys) |
-| `XRCDemoTests/` | Tests of the event log |
+| `XRCDemoTests/` | Tests of the event log and of the tap mode setting |

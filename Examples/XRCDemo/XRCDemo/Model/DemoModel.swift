@@ -16,6 +16,15 @@ final class DemoModel {
     /// Changes at every event of a kind: lets views animate each event.
     private(set) var pulses: [XRCEvent.Kind: Int] = [:]
 
+    /// How the event stream delivers taps. Changing it starts a new stream.
+    var tapMode: XRCTapMode = .exclusive {
+        didSet {
+            guard tapMode != oldValue else { return }
+            log.append(.app, "Tap mode: \(tapMode.title)", details: [tapMode.summary])
+            startEvents()
+        }
+    }
+
     var vibrationStrength: XRCVibration.Strength = .medium
     /// Milliseconds, a multiple of 20.
     var vibrationDuration: Double = 200
@@ -25,6 +34,7 @@ final class DemoModel {
     private(set) var commandError: String?
 
     @ObservationIgnored private var observed = ObservedState()
+    @ObservationIgnored private var eventsTask: Task<Void, Never>?
 
     init(remote: XRCRemote = XRCRemote(), log: EventLog = EventLog()) {
         self.remote = remote
@@ -37,10 +47,17 @@ final class DemoModel {
             log.append(.app, "XRCDemo started", details: ["No remote chosen"])
         }
         trackState()
-        Task { [weak self, remote] in
-            // maximumAge nil: this test app shows every event, with the delay it reached the app.
-            for await event in remote.events(maximumAge: nil) {
-                self?.received(event)
+        startEvents()
+    }
+
+    /// One stream at a time, in the chosen tap mode. maximumAge nil: this test app shows every event,
+    /// with the delay it reached the app.
+    private func startEvents() {
+        eventsTask?.cancel()
+        let mode = tapMode
+        eventsTask = Task { [weak self, remote] in
+            for await event in remote.events(maximumAge: nil, taps: mode) {
+                self?.received(event, mode: mode)
             }
         }
     }
@@ -144,7 +161,7 @@ final class DemoModel {
 
     // MARK: Private
 
-    private func received(_ event: XRCEvent) {
+    private func received(_ event: XRCEvent, mode: XRCTapMode) {
         let now = ContinuousClock.now
         let nowDate = Date.now
         counts[event.kind, default: 0] += 1
@@ -162,7 +179,10 @@ final class DemoModel {
             details.append("physical \(EventLog.time(physical)) ± \(time.uncertainty.milliseconds) ms")
         }
         let delay = now - event.receivedAt
-        if delay >= .milliseconds(100) {
+        if event.kind == .tap || event.kind == .doubleTap {
+            // Shown for every tap, to compare the modes: an exclusive tap waits for its window.
+            details.append("\(mode.title): delivered \(delay.milliseconds) ms after reception")
+        } else if delay >= .milliseconds(100) {
             details.append("reached the app \(delay.milliseconds) ms after reception")
         }
         log.append(.event, event.kind.title, details: details,

@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import XRCKit
 @testable import XRCDemo
 
 @MainActor
@@ -27,6 +28,15 @@ struct EventLogTests {
         let text = log.text(header: ["XRCDemo test"])
         #expect(text.hasPrefix("XRCDemo test\nTimes are reception times"))
         #expect(text.contains("Button pressed  ·  #4"))
+    }
+
+    @Test func tapModeIsExclusiveByDefaultAndChangesAreLogged() {
+        let model = DemoModel(log: EventLog(capacity: 10))
+        #expect(model.tapMode == .exclusive)
+        model.tapMode = .immediate
+        model.tapMode = .immediate   // no change, no entry
+        #expect(model.log.entries.filter { $0.title.hasPrefix("Tap mode") }.map(\.title) == ["Tap mode: Immediate"])
+        #expect(XRCTapMode.allCases.allSatisfy { !$0.summary.isEmpty })
     }
 
     @Test func instantsMapToDates() {
