@@ -35,7 +35,7 @@ struct CompatibilityTests {
         #expect(h.remote.device?.support == .assumedCompatible)
     }
 
-    @Test("The developer's v2.1 build: no version, no screen image, assumed compatible")
+    @Test("The first 2.1 build: no version, no screen image, assumed compatible")
     func legacyWithoutVersion() async throws {
         let (h, _) = try await connected(.legacy(version: nil))
         let device = try #require(h.remote.device)

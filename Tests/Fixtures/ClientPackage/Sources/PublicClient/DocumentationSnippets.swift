@@ -122,4 +122,3 @@ enum CompatibilitySnippets {
         _ = remote.isMagnetDetected
     }
 }
-

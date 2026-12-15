@@ -9,8 +9,8 @@ enum SimulatedFirmware {
     /// Protocol 2.2 (revised): Device Information, Capabilities, Input State, Input Events and the command
     /// characteristics of the features declared.
     case v22(version: String = "2.2.0", major: UInt8 = 2, minor: UInt8 = 2, features: UInt32 = SimulatedFirmware.allFeatures)
-    /// Firmware 2.1.x as in the XRCFirmware source: Event, LED, haptics, motion, screen text, screen image
-    /// and the update service whose Status reports `version`. `version: nil` is the developer's v2.1 build:
+    /// Firmware 2.1.x as in the 2.1.2 firmware source: Event, LED, haptics, motion, screen text, screen image
+    /// and the update service whose Status reports `version`. `version: nil` is the first 2.1 build:
     /// no update service, no screen image.
     case legacy(version: String? = "2.1.2")
     /// Attributes only; nothing XRCKit knows.
