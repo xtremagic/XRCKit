@@ -83,7 +83,8 @@ struct Inputs: Equatable {
     }
 
     /// An Input Events record. Records from another boot of the remote, duplicates and older records are
-    /// ignored; a level record produces an event only if it changes the state.
+    /// ignored. A level record produces an event if it changes the state, or if records were lost just
+    /// before it: the remote reports a level only when it changes, so the opposite change was among them.
     mutating func apply(_ record: InputEventRecord) -> Output? {
         guard record.bootID == bootID, let last = lastSequence else { return nil }
         let gap = record.sequence &- last
@@ -93,9 +94,9 @@ struct Inputs: Equatable {
         let kind: XRCEvent.Kind?
         switch record.kind {
         case .button?:
-            kind = Self.change(&button, to: record.state, on: .buttonPressed, off: .buttonReleased)
+            kind = Self.change(&button, to: record.state, on: .buttonPressed, off: .buttonReleased, afterLoss: gap > 1)
         case .magnet?:
-            kind = Self.change(&magnet, to: record.state, on: .magnetDetected, off: .magnetRemoved)
+            kind = Self.change(&magnet, to: record.state, on: .magnetDetected, off: .magnetRemoved, afterLoss: gap > 1)
         case .tap?:
             kind = .tap
         case .doubleTap?:
@@ -110,12 +111,13 @@ struct Inputs: Equatable {
         return output
     }
 
-    private static func change(_ state: inout Bool?, to value: Bool, on: XRCEvent.Kind, off: XRCEvent.Kind) -> XRCEvent.Kind? {
-        guard state != nil, state != value else {
-            if state == nil { state = value }
+    private static func change(_ state: inout Bool?, to value: Bool, on: XRCEvent.Kind, off: XRCEvent.Kind,
+                               afterLoss: Bool) -> XRCEvent.Kind? {
+        guard let known = state else {
+            state = value
             return nil
         }
         state = value
-        return value ? on : off
+        return known != value || afterLoss ? (value ? on : off) : nil
     }
 }

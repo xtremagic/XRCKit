@@ -124,7 +124,33 @@ struct MaintenanceTests {
         weak let remote = h?.remote
         h = nil
         #expect(remote == nil)
-        #expect(!session.isOpen || session.contains(serviceAttribute) == false)
+        #expect(!session.isOpen)
         await #expect(throws: XRCError.notConnected) { try await session.read(serviceAttribute) }
+    }
+
+    @Test("A new session isn't silenced by the end of the previous one")
+    func consecutiveSessions() async throws {
+        let (h, a) = try await connected()
+        let first = try await h.remote.beginMaintenanceSession()
+        _ = try await first.notifications(from: serviceAttribute)
+        first.end()
+        let second = try await h.remote.beginMaintenanceSession()
+        let stream = try await second.notifications(from: serviceAttribute)
+        await h.settle()
+        #expect(h.central.notifying[a.id]?.contains(serviceAttribute) == true)
+        a.send(Data([7]), from: serviceAttribute)
+        var iterator = stream.makeAsyncIterator()
+        #expect(await iterator.next() == Data([7]))
+        second.end()
+    }
+
+    @Test("A session released without end() turns its notifications off")
+    func releasedSessionTurnsOffNotifications() async throws {
+        let (h, a) = try await connected()
+        var session: XRCMaintenanceSession? = try await h.remote.beginMaintenanceSession()
+        _ = try await session!.notifications(from: serviceAttribute)
+        session = nil
+        await h.settle()
+        #expect(h.central.notifying[a.id]?.contains(serviceAttribute) != true)
     }
 }

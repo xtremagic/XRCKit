@@ -42,6 +42,8 @@ recent events it hasn't delivered yet.
 - Changes notified while the connection is being prepared are applied after the initial state, in order.
 - When the remote numbers its events (firmware 2.2), a notification received twice, or older than one
   already received, is ignored, and ``XRCEventSequence/missedBefore`` counts the events lost just before.
+  After a loss, a button or magnet event is delivered even if the state doesn't change: for example a
+  ``XRCEvent/Kind/buttonReleased`` whose press was lost.
   Firmware 2.1.x doesn't number its events: Bluetooth delivers notifications in order, without loss or
   duplication, while the connection lasts, but XRCKit can't check it.
 

@@ -19,6 +19,10 @@ extension XRCRemote {
     @_spi(XRCMaintenance)
     public func beginMaintenanceSession() async throws(XRCError) -> XRCMaintenanceSession {
         guard selection != nil else { throw .noSelection }
+        guard link?.isReady == true else { throw .notConnected }
+        if maintenance?.isOpen == true { throw .busy }
+        // Let the previous session turn its notifications off first, or they would go off under this one.
+        await maintenanceTeardown?.value
         guard let link, link.isReady else { throw .notConnected }
         if maintenance?.isOpen == true { throw .busy }
         let session = XRCMaintenanceSession(remote: self, epoch: link.epoch)
@@ -33,8 +37,10 @@ extension XRCRemote {
 @_spi(XRCMaintenance)
 @MainActor
 public final class XRCMaintenanceSession {
-    /// False once the session has ended; every call then throws ``XRCError/notConnected``.
-    public private(set) var isOpen = true
+    /// False once the session has ended, or its remote was released; every call then throws
+    /// ``XRCError/notConnected``.
+    public var isOpen: Bool { open && remote != nil }
+    private var open = true
 
     private weak var remote: XRCRemote?
     private let epoch: Int
@@ -48,7 +54,7 @@ public final class XRCMaintenanceSession {
     }
 
     isolated deinit {
-        close()
+        end()
     }
 
     /// True if the connected remote has this characteristic.
@@ -66,6 +72,7 @@ public final class XRCMaintenanceSession {
 
     public func write(_ data: Data, to characteristic: UUID) async throws(XRCError) {
         let (remote, id, _) = try current(requiring: characteristic)
+        if characteristic == GATT.screenText { remote.screenWrites += 1 }
         try await remote.backend.central.write(data, to: characteristic, on: id)
     }
 
@@ -85,15 +92,18 @@ public final class XRCMaintenanceSession {
         return stream
     }
 
-    /// Ends the session. Public commands are accepted again.
+    /// Ends the session. Public commands are accepted again. Notifications the session turned on are turned
+    /// off; a session released without calling `end()` does the same.
     public func end() {
-        guard isOpen else { return }
+        guard open else { return }
         if let remote, let link = remote.link, link.epoch == epoch {
             let central = remote.backend.central
             let id = link.id
             let toDisable = enabled.subtracting(remote.engineAttributes)
             if !toDisable.isEmpty {
-                Task { @MainActor in
+                let previous = remote.maintenanceTeardown
+                remote.maintenanceTeardown = Task { @MainActor in
+                    await previous?.value
                     for attribute in toDisable { try? await central.setNotifications(false, for: attribute, on: id) }
                 }
             }
@@ -111,8 +121,8 @@ public final class XRCMaintenanceSession {
 
     /// Ends the session without touching the remote (the connection is gone or going).
     func close() {
-        guard isOpen else { return }
-        isOpen = false
+        guard open else { return }
+        open = false
         let all = streams.values.flatMap(\.values)
         streams = [:]
         for continuation in all { continuation.finish() }

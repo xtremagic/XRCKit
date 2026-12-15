@@ -140,6 +140,19 @@ struct LegacyInputTests {
         #expect(recorder.events.isEmpty)
     }
 
+    @Test("A burst while preparing keeps the newest notifications")
+    func burstDuringPreparation() async throws {
+        let (h, _, recorder) = try await connected { remote in
+            remote.afterInputStateRead = {
+                for _ in 0..<20 { remote.press(); remote.release() }
+                remote.press()
+            }
+        }
+        // 41 changes, 32 kept: the last one, a press, decides the state.
+        #expect(h.remote.isButtonPressed == true)
+        #expect(recorder.events.last == .buttonPressed)
+    }
+
     @Test("Malformed Event values are ignored")
     func malformed() async throws {
         let (h, a, recorder) = try await connected()
@@ -193,6 +206,19 @@ struct NumberedInputTests {
         #expect(recorder.events == [.tap, .doubleTap])
         #expect(recorder.received[0].sequence == XRCEventSequence(number: 3, missedBefore: 2))
         #expect(recorder.received[1].sequence == XRCEventSequence(number: 4, missedBefore: 0))
+    }
+
+    @Test("After a loss, a level reported again is delivered: its opposite change was lost")
+    func levelAfterLoss() async throws {
+        let (h, a, recorder) = try await connected()
+        #expect(h.remote.isButtonPressed == false)
+        // Press (1) lost; release (2) arrives.
+        inject(h, a, InputEventRecord(kind: .button, state: false, sequence: 2, bootID: a.bootID))
+        // Without a loss, a repeated level is not an event.
+        inject(h, a, InputEventRecord(kind: .button, state: false, sequence: 3, bootID: a.bootID))
+        await h.settle()
+        #expect(recorder.events == [.buttonReleased])
+        #expect(recorder.received[0].sequence == XRCEventSequence(number: 2, missedBefore: 1))
     }
 
     @Test("Records of an unknown kind are counted but not delivered")

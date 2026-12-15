@@ -60,6 +60,8 @@ public final class XRCRemote {
     @ObservationIgnored private var nearby: NearbySession?
     /// The open maintenance session, if any. Held weakly: a session released by its owner ends.
     @ObservationIgnored weak var maintenance: XRCMaintenanceSession?
+    /// Turns off the notifications of the last ended maintenance session; awaited before a new one opens.
+    @ObservationIgnored var maintenanceTeardown: Task<Void, Never>?
 
     /// How long a connection may take before the state shows ``XRCConnectionState/waitingForRemote``.
     @ObservationIgnored package var connectingGracePeriod: Duration = .seconds(5)
@@ -86,7 +88,8 @@ public final class XRCRemote {
     @ObservationIgnored package var identifyPulseInterval: Duration = .milliseconds(250)
     @ObservationIgnored package var identifyDisplayDuration: Duration = .seconds(3)
     /// Counts screen writes, so that identify() clears only its own text.
-    @ObservationIgnored private var screenWrites = 0
+    /// Writes to the screen text, by identify() and by maintenance; lets identify() clear only its own text.
+    @ObservationIgnored var screenWrites = 0
     /// Set when XRCKit itself drops a connection it couldn't prepare.
     @ObservationIgnored private var droppedAfterPreparationFailure = false
 
@@ -274,8 +277,9 @@ public final class XRCRemote {
 
     /// A new, independent stream of events from the selected remote.
     ///
-    /// Each call returns a separate stream; give each consumer its own. Events are delivered in order,
-    /// once, and only while connected: nothing that happened before a connection was ready is replayed.
+    /// Each call returns a separate stream; give each consumer its own. Events are delivered in order and
+    /// once. Nothing that happened while the remote was disconnected is delivered; changes notified while
+    /// a connection is being prepared are delivered after its initial state is read.
     ///
     /// An event known to be older than `maximumAge` when your code reads it is dropped rather than
     /// delivered late (`nil` keeps every event). The age is counted from ``XRCEvent/occurredAt`` when the
@@ -309,32 +313,38 @@ public final class XRCRemote {
     /// name for a few seconds.
     ///
     /// Use it when several remotes are nearby, to let the user check which one the app is using. Returns
-    /// once the third pulse has been accepted.
+    /// once the third pulse has been accepted. If the calling task is cancelled, the remaining pulses
+    /// aren't sent. The name is cleared after a few seconds, unless the screen was written meanwhile.
     /// - Throws: like ``vibrate(_:)``.
     public func identify() async throws(XRCError) {
         let current = try readyLink(for: .vibration)
         let central = backend.central
-        var shown: Int?
         if current.capabilities.supports(.screenText), let name = selection?.name {
             screenWrites += 1
-            shown = screenWrites
+            let shown = screenWrites
             try await central.write(ScreenTextCodec.plain(name), to: GATT.screenText, on: current.id)
+            // Scheduled before the pulses, so that a failed pulse doesn't leave the name on the screen.
+            scheduleIdentifyClear(epoch: current.epoch, shown: shown)
         }
         let pulse = FreeHapticCodec.encode(level: 3, milliseconds: 100)
         for index in 0..<3 {
             if index > 0 {
-                try? await Task.sleep(for: identifyPulseInterval)
+                do { try await Task.sleep(for: identifyPulseInterval) } catch { return }
                 guard epoch == current.epoch else { throw .notConnected }
+                if maintenance?.isOpen == true { throw .busy }
             }
             try await central.write(pulse, to: GATT.freeHaptic, on: current.id)
         }
-        guard let shown else { return }
-        let token = current.epoch
+    }
+
+    private func scheduleIdentifyClear(epoch token: Int, shown: Int) {
         let delay = identifyDisplayDuration
         Task { [weak self] in
             try? await Task.sleep(for: delay)
-            // Only if the same connection is up and nothing else was written to the screen meanwhile.
-            guard let self, self.epoch == token, self.screenWrites == shown, let link = self.link else { return }
+            // Only if the same connection is up, no maintenance is in progress, and nothing else was written
+            // to the screen meanwhile.
+            guard let self, self.epoch == token, self.screenWrites == shown, self.maintenance?.isOpen != true,
+                  let link = self.link else { return }
             try? await self.backend.central.write(ScreenTextCodec.blank, to: GATT.screenText, on: link.id)
         }
     }
@@ -557,7 +567,10 @@ public final class XRCRemote {
         guard var current = link, current.id == id else { return }
         guard current.isReady else {
             // While preparing, keep input notifications; they are applied once the initial state is known.
-            if engineAttributes.contains(attribute), current.pending.count < Self.pendingLimit {
+            // Beyond the limit, the oldest are dropped: the newest carry the current levels, and protocol 2.2
+            // counts the dropped ones as missed.
+            if engineAttributes.contains(attribute) {
+                if current.pending.count >= Self.pendingLimit { current.pending.removeFirst() }
                 current.pending.append((attribute, value, receivedAt))
                 link = current
             }

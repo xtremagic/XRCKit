@@ -41,14 +41,14 @@ struct EventTests {
         #expect(recorder.events == [.buttonPressed])
     }
 
-    @Test("A new sequence number with the same state doesn't trigger either")
+    @Test("A new sequence number with the same state, without loss, doesn't trigger either")
     func sameStateNewSequence() async throws {
         let (h, a) = try await connected()
         let recorder = EventRecorder(h.remote.events())
         await h.settle()
         a.press()
         await h.settle()
-        let repeated = a.buttonRecord(true, sequence: a.sequence &+ 2)
+        let repeated = a.buttonRecord(true, sequence: a.sequence &+ 1)
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: repeated, receivedAt: .now))
         await h.settle()
         #expect(recorder.events == [.buttonPressed])

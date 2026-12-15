@@ -6,8 +6,9 @@ public struct XRCDeviceInfo: Hashable, Sendable {
     public let support: XRCFirmwareSupport
     /// What the remote can do with this firmware and this version of XRCKit.
     public let capabilities: XRCCapabilities
-    /// True when a newer firmware is recommended: the remote works, but with weaker guarantees (see
-    /// <doc:FirmwareCompatibility>). The firmware is updated with the official XRC app.
+    /// True for firmware that XRCKit supports with weaker guarantees (2.1.x, see
+    /// <doc:FirmwareCompatibility>): a newer firmware would be better. XRCKit doesn't know whether one is
+    /// available; firmware is updated with the official XRC app.
     public let isUpdateRecommended: Bool
 
     package init(firmwareVersion: String?, support: XRCFirmwareSupport, capabilities: XRCCapabilities,

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import XRCKit
+@_spi(XRCMaintenance) @testable import XRCKit
 
 @MainActor
 @Suite("Commands")
@@ -87,18 +87,64 @@ struct CommandTests {
         #expect(h.central.writes.last?.data == Data([0x20]))
     }
 
-    @Test("identify() without a screen only pulses; it never clears after a disconnection")
+    @Test("identify() without a screen only pulses")
     func identifyWithoutScreen() async throws {
-        let (h, a) = try await connected(.v22(features: SimulatedFirmware.allFeatures & ~CapabilitiesRecord.screenText))
+        let (h, _) = try await connected(.v22(features: SimulatedFirmware.allFeatures & ~CapabilitiesRecord.screenText))
         try await h.remote.identify()
         #expect(h.central.writes.map(\.attribute) == [GATT.freeHaptic, GATT.freeHaptic, GATT.freeHaptic])
+    }
 
-        let (h2, b) = try await connected()
-        try await h2.remote.identify()
-        b.leaveRange()
+    @Test("identify() doesn't clear the screen on another connection")
+    func identifyAcrossReconnection() async throws {
+        let (h, a) = try await connected()
+        h.remote.identifyDisplayDuration = .milliseconds(150)
+        try await h.remote.identify()
+        a.leaveRange()
+        await h.settle()
+        a.returnToRange()
+        await h.settle()
+        #expect(h.remote.connectionState == .connected)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(h.central.writes.filter { $0.attribute == GATT.screenText }.count == 1)
+    }
+
+    @Test("identify() doesn't clear text written after it")
+    func identifyKeepsLaterText() async throws {
+        let (h, _) = try await connected()
+        h.remote.identifyDisplayDuration = .milliseconds(80)
+        try await h.remote.identify()
+        let session = try await h.remote.beginMaintenanceSession()
+        try await session.write(Data("7{H}".utf8), to: GATT.screenText)
+        session.end()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(h.central.writes.last?.data == Data("7{H}".utf8))
+    }
+
+    @Test("identify() clears its name even if a pulse fails")
+    func identifyClearsAfterFailure() async throws {
+        let (h, a) = try await connected()
+        a.failWrites(to: GATT.freeHaptic, with: .communicationFailed("ATT error 14"))
+        await #expect(throws: XRCError.communicationFailed("ATT error 14")) { try await h.remote.identify() }
         try await Task.sleep(for: .milliseconds(120))
-        #expect(h2.central.writes.count == 4)
-        _ = a
+        #expect(h.central.writes.last?.attribute == GATT.screenText)
+        #expect(h.central.writes.last?.data == Data([0x20]))
+    }
+
+    @Test("identify() stops pulsing when a maintenance session opens")
+    func identifyYieldsToMaintenance() async throws {
+        let (h, _) = try await connected()
+        h.remote.identifyPulseInterval = .milliseconds(60)
+        let remote = h.remote
+        let identify = Task { @MainActor () -> XRCError? in
+            do throws(XRCError) { try await remote.identify(); return nil } catch { return error }
+        }
+        try await Task.sleep(for: .milliseconds(20))
+        let session = try await h.remote.beginMaintenanceSession()
+        #expect(await identify.value == XRCError.busy)
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(h.central.writes.filter { $0.attribute == GATT.freeHaptic }.count == 1)
+        #expect(h.central.writes.filter { $0.attribute == GATT.screenText }.count == 1)
+        session.end()
     }
 
     @Test("A disconnection during a vibration resets isVibrating")

@@ -63,3 +63,6 @@ right.selectionKey = "right"
 let leftRemote = XRCRemote(configuration: left)
 let rightRemote = XRCRemote(configuration: right)
 ```
+
+Each ``XRCRemote`` connects only to the remote it selected. XRCKit doesn't stop two of them from selecting
+the same remote: let the user choose a different remote for each.

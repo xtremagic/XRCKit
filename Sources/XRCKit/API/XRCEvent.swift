@@ -95,7 +95,7 @@ public struct XRCEventTime: Hashable, Sendable {
 /// How the remote numbered an event.
 public struct XRCEventSequence: Hashable, Sendable {
     /// The number the remote gave the event, counting the remote's events since it started. It wraps
-    /// around after 255.
+    /// around: compare numbers only to detect gaps, as ``missedBefore`` does.
     public let number: Int
     /// How many events the remote reported just before this one that XRCKit didn't receive. Usually 0.
     ///
