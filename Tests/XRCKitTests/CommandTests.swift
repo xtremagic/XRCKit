@@ -151,7 +151,7 @@ struct FirmwareTests {
         await #expect(throws: XRCError.firmwareUpdateRequired) { try await h.remote.identify() }
         a.press()
         await h.settle()
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
     }
 
     @Test("The firmware version and the update flag are cleared when the selection changes")

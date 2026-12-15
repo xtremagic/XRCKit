@@ -18,7 +18,7 @@ A stream keeps at most the 32 most recent events it hasn't delivered yet.
   ``XRCRemote/isButtonPressed`` without emitting an event. Presses made while the remote was disconnected
   are never delivered.
 - If the button was already held when the connection was made, the first event can be
-  ``XRCEvent/buttonReleased``.
+  ``XRCEvent/Kind/buttonReleased``.
 
 ## Late events
 

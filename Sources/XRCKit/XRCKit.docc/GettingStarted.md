@@ -76,7 +76,7 @@ default: Text("No remote")
 ```
 
 ``XRCConnectionState`` may gain cases in later versions: a `switch` over it needs a `default` case, or
-`@unknown default` if you list every case. The same applies to ``XRCEvent`` and ``XRCError``.
+`@unknown default` if you list every case. The same applies to ``XRCEvent/Kind`` and ``XRCError``.
 
 ## React to the button
 
@@ -86,10 +86,10 @@ view or object that needs it:
 ```swift
 .task {
     for await event in remote.events() {
-        switch event {
+        switch event.kind {
         case .buttonPressed: next()
-        case .buttonReleased: break
-        @unknown default: break
+        case .tap: next()
+        default: break
         }
     }
 }

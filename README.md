@@ -71,7 +71,7 @@ struct ContentView: View {
             Button("Vibrate") { Task { try? await remote.vibrate() } }
         }
         .task {
-            for await event in remote.events() where event == .buttonPressed {
+            for await event in remote.events() where event.kind == .buttonPressed {
                 presses += 1
             }
         }

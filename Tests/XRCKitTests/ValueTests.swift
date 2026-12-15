@@ -75,6 +75,6 @@ struct ValueTests {
     func descriptions() {
         #expect(XRCError.bluetoothUnavailable(.poweredOff).description == "Bluetooth is unavailable (powered off).")
         #expect(XRCConnectionState.waitingForRemote.description == "waiting for remote")
-        #expect(XRCEvent.buttonPressed.description == "button pressed")
+        #expect(XRCEvent.Kind.buttonPressed.description == "button pressed")
     }
 }

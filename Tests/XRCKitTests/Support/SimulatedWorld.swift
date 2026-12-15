@@ -360,13 +360,16 @@ extension XRCRemoteIdentity {
 /// Collects the events of one stream in the background.
 @MainActor
 final class EventRecorder {
-    private(set) var events: [XRCEvent] = []
+    /// The events received, in order.
+    private(set) var received: [XRCEvent] = []
+    /// Their kinds.
+    var events: [XRCEvent.Kind] { received.map(\.kind) }
     private(set) var finished = false
     private var task: Task<Void, Never>?
 
     init(_ stream: AsyncStream<XRCEvent>) {
         task = Task { @MainActor [weak self] in
-            for await event in stream { self?.events.append(event) }
+            for await event in stream { self?.received.append(event) }
             self?.finished = true
         }
     }

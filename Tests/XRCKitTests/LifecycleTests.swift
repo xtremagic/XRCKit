@@ -71,16 +71,16 @@ struct LifecycleTests {
         try await h.select(a)
         a.press()
         await h.settle()
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
         world.setAvailability(.poweredOff)
         await h.settle()
         #expect(h.remote.connectionState == .waitingForRemote)
-        #expect(!h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == nil)
         await #expect(throws: XRCError.bluetoothUnavailable(.poweredOff)) { try await h.remote.vibrate() }
         world.setAvailability(.poweredOn)
         await h.settle()
         #expect(h.remote.connectionState == .connected)
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
     }
 
     @Test("Permission denied is reported and commands are refused")

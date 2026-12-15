@@ -15,7 +15,7 @@ struct QuickStartContentView: View {
             Button("Vibrate") { Task { try? await remote.vibrate() } }
         }
         .task {
-            for await event in remote.events() where event == .buttonPressed {
+            for await event in remote.events() where event.kind == .buttonPressed {
                 presses += 1
             }
         }
@@ -53,10 +53,10 @@ struct GettingStartedView: View {
         .task { remote.start() }
         .task {
             for await event in remote.events() {
-                switch event {
+                switch event.kind {
                 case .buttonPressed: next()
-                case .buttonReleased: break
-                @unknown default: break
+                case .tap: next()
+                default: break
                 }
             }
         }

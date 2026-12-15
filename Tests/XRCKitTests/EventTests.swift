@@ -20,10 +20,10 @@ struct EventTests {
         await h.settle()
         a.press()
         await h.settle()
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
         a.release()
         await h.settle()
-        #expect(!h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed != true)
         #expect(recorder.events == [.buttonPressed, .buttonReleased])
     }
 
@@ -77,7 +77,7 @@ struct EventTests {
         let h = Harness(world: world)
         let recorder = EventRecorder(h.remote.events())
         try await h.select(a)
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
         #expect(recorder.events.isEmpty)
         a.release()
         await h.settle()
@@ -93,7 +93,7 @@ struct EventTests {
         // The notification for the press is queued before the response to the initial read is handled.
         a.afterButtonRead = { a.press() }
         try await h.select(a)
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
         a.release()
         await h.settle()
         #expect(recorder.events == [.buttonPressed, .buttonReleased])
@@ -110,7 +110,7 @@ struct EventTests {
         h.central.inject(.valueUpdated(id: a.id, attribute: XRCProtocol.button,
                                        value: ButtonReport(isPressed: false, sequence: 2).data, receivedAt: .now))
         await h.settle()
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
         #expect(recorder.events.isEmpty)
     }
 
@@ -126,14 +126,14 @@ struct EventTests {
         a.returnToRange()
         await h.settle()
         #expect(h.remote.connectionState == .connected)
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
         #expect(recorder.events.isEmpty)
         a.release()
         await h.settle()
         #expect(recorder.events == [.buttonReleased])
     }
 
-    @Test("Disconnection resets the button state without an event")
+    @Test("Disconnection makes the button state unknown, without an event")
     func disconnectionResetsState() async throws {
         let (h, a) = try await connected()
         let recorder = EventRecorder(h.remote.events())
@@ -142,7 +142,7 @@ struct EventTests {
         await h.settle()
         h.remote.disconnect()
         await h.settle()
-        #expect(!h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == nil)
         #expect(recorder.events == [.buttonPressed])
     }
 
@@ -159,7 +159,7 @@ struct EventTests {
         h.central.inject(.valueUpdated(id: b.id, attribute: XRCProtocol.button, value: pressed, receivedAt: .now))
         await h.settle()
         #expect(recorder.events.isEmpty)
-        #expect(!h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed != true)
     }
 
     @Test("Malformed notifications are ignored")
@@ -218,7 +218,7 @@ struct EventTests {
         #expect(strict.events.isEmpty)
         #expect(lenient.events == [.buttonPressed])
         // The state is still updated: only the delivery of the late event is skipped.
-        #expect(h.remote.isButtonPressed)
+        #expect(h.remote.isButtonPressed == true)
     }
 
     @Test("A slow consumer doesn't receive events that waited too long")
@@ -241,7 +241,7 @@ struct EventTests {
         let watchdog = Task { try await Task.sleep(for: .seconds(5)); reader.cancel() }
         let first = await reader.value
         watchdog.cancel()
-        #expect(first == .buttonReleased)
+        #expect(first?.kind == .buttonReleased)
     }
 
     @Test("Reading never blocks forever once the remote is gone")
@@ -263,9 +263,9 @@ struct EventTests {
         let stream = h.remote.events(maximumAge: nil)
         for _ in 0..<20 { a.press(); a.release() }
         await h.settle()
-        var received: [XRCEvent] = []
+        var received: [XRCEvent.Kind] = []
         var iterator = stream.makeAsyncIterator()
-        for _ in 0..<EventHub.bufferSize { if let e = await iterator.next() { received.append(e) } }
+        for _ in 0..<EventHub.bufferSize { if let e = await iterator.next() { received.append(e.kind) } }
         #expect(received.count == 32)
         #expect(received.first == .buttonPressed)
         #expect(zip(received, received.dropFirst()).allSatisfy { $0 != $1 })
@@ -283,5 +283,74 @@ struct EventTests {
         _ = await task.value
         await h.settle()
         #expect(h.remote.hub.subscriberCount == 0)
+    }
+
+    @Test("Events carry the remote's sequence numbers and the count of missed events")
+    func sequenceInformation() async throws {
+        let (h, a) = try await connected()
+        let recorder = EventRecorder(h.remote.events(maximumAge: nil))
+        await h.settle()
+        a.press()
+        await h.settle()
+        // Two changes are lost (release, press), then a release arrives.
+        h.central.inject(.valueUpdated(id: a.id, attribute: XRCProtocol.button,
+                                       value: ButtonReport(isPressed: false, sequence: a.sequence &+ 3).data,
+                                       receivedAt: .now))
+        await h.settle()
+        #expect(recorder.events == [.buttonPressed, .buttonReleased])
+        #expect(recorder.received[0].sequence == XRCEventSequence(number: 1, missedBefore: 0))
+        #expect(recorder.received[1].sequence == XRCEventSequence(number: 4, missedBefore: 2))
+        // No physical time is made up: this protocol doesn't timestamp events.
+        #expect(recorder.received.allSatisfy { $0.occurredAt == nil })
+    }
+
+    @Test("The reception time is when Bluetooth delivered the notification")
+    func receptionTime() async throws {
+        let (h, a) = try await connected()
+        let recorder = EventRecorder(h.remote.events(maximumAge: nil))
+        await h.settle()
+        let instant = ContinuousClock.now - .milliseconds(300)
+        h.central.inject(.valueUpdated(id: a.id, attribute: XRCProtocol.button,
+                                       value: ButtonReport(isPressed: true, sequence: 1).data, receivedAt: instant))
+        await h.settle()
+        #expect(recorder.received.map(\.receivedAt) == [instant])
+    }
+}
+
+@Suite("Event values and ages")
+struct EventValueTests {
+    @Test("An event time is an interval; its estimate is the middle")
+    func eventTime() {
+        let start = ContinuousClock.now
+        let time = XRCEventTime(earliest: start, latest: start + .milliseconds(100))
+        #expect(time.estimate == start + .milliseconds(50))
+        #expect(time.uncertainty == .milliseconds(50))
+        #expect(XRCEvent(kind: .tap, receivedAt: start).description == "tap")
+        #expect(XRCEvent.Kind.magnetDetected.description == "magnet detected")
+    }
+
+    @Test("The age counts from the latest possible physical instant when known, from the reception otherwise")
+    func minimumAge() {
+        let now = ContinuousClock.now
+        let received = XRCEvent(kind: .tap, receivedAt: now - .milliseconds(100))
+        #expect(received.minimumAge(at: now) == .milliseconds(100))
+        let timed = XRCEvent(kind: .tap, receivedAt: now - .milliseconds(100),
+                             occurredAt: XRCEventTime(earliest: now - .seconds(3), latest: now - .seconds(2)))
+        #expect(timed.minimumAge(at: now) == .seconds(2))
+    }
+
+    @Test("Streams drop events known to be too old, using the physical time when there is one")
+    func hubUsesPhysicalTime() async {
+        let hub = EventHub()
+        let stream = hub.subscribe(maximumAge: .seconds(1))
+        let now = ContinuousClock.now
+        // Received just now, but happened 2 s ago (for example, held back by the remote): dropped.
+        hub.yield(XRCEvent(kind: .buttonPressed, receivedAt: now,
+                           occurredAt: XRCEventTime(earliest: now - .seconds(2), latest: now - .milliseconds(1500))))
+        // Happened within the interval: kept, even though the interval is wide.
+        hub.yield(XRCEvent(kind: .buttonReleased, receivedAt: now,
+                           occurredAt: XRCEventTime(earliest: now - .seconds(3), latest: now - .milliseconds(200))))
+        var iterator = stream.makeAsyncIterator()
+        #expect(await iterator.next()?.kind == .buttonReleased)
     }
 }

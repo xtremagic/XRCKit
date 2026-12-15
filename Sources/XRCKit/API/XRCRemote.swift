@@ -23,8 +23,9 @@ public final class XRCRemote {
     public private(set) var connectionState: XRCConnectionState = .noSelection
     /// The remote chosen by the user, remembered between launches. `nil` until the user chooses one.
     public private(set) var selection: XRCRemoteIdentity?
-    /// The latest known state of the button. False while disconnected.
-    public private(set) var isButtonPressed = false
+    /// The latest known state of the button; `nil` while it isn't known (not connected, or not reported
+    /// yet by the remote). A known state is never turned into an event.
+    public private(set) var isButtonPressed: Bool?
     /// The firmware version reported by the connected remote (firmware 2.2 or later), or `nil`.
     public private(set) var firmwareVersion: String?
     /// True if the connected remote's firmware is too old for XRCKit's features. Commands then throw
@@ -64,6 +65,8 @@ public final class XRCRemote {
         let attributes: Set<UUID>
         var capabilities: XRCCapabilities?
         var lastSequence: UInt8?
+        /// Remote events not received since the last event delivered (gaps in the sequence numbers).
+        var missedSinceDelivered = 0
         var isReady = false
         /// The latest Button notification received while the connection was being prepared.
         var pendingButton: (report: ButtonReport, receivedAt: ContinuousClock.Instant)?
@@ -258,11 +261,14 @@ public final class XRCRemote {
 
     /// A new, independent stream of events from the selected remote.
     ///
-    /// Each call returns a separate stream; give each consumer its own. Events are delivered in order.
-    /// An event that waited longer than `maximumAge` between its arrival in XRCKit and its reading by your
-    /// code is dropped rather than delivered late (`nil` keeps every event). The age doesn't include the
-    /// time before the notification reached the device: the remote doesn't timestamp events.
-    /// Each stream keeps at most the 32 most recent unread events.
+    /// Each call returns a separate stream; give each consumer its own. Events are delivered in order,
+    /// once, and only while connected: nothing that happened before a connection was ready is replayed.
+    ///
+    /// An event known to be older than `maximumAge` when your code reads it is dropped rather than
+    /// delivered late (`nil` keeps every event). The age is counted from ``XRCEvent/occurredAt`` when the
+    /// remote timestamps its events, from ``XRCEvent/receivedAt`` otherwise; in that case it doesn't include
+    /// the time before the notification reached the device. Each stream keeps at most the 32 most recent
+    /// unread events.
     public func events(maximumAge: Duration? = .seconds(1)) -> AsyncStream<XRCEvent> {
         hub.subscribe(maximumAge: maximumAge)
     }
@@ -396,7 +402,7 @@ public final class XRCRemote {
         preparation?.cancel()
         preparation = nil
         link = nil
-        isButtonPressed = false
+        isButtonPressed = nil
         isVibrating = false
         maintenance?.close()
         maintenance = nil
@@ -494,7 +500,7 @@ public final class XRCRemote {
         link = ready
         consecutiveFailures = 0
         firmwareVersion = (version?.isEmpty == false) ? version : nil
-        isButtonPressed = initialButton?.isPressed ?? false
+        isButtonPressed = initialButton?.isPressed
         isFirmwareUpdateRequired = !ready.isModern
         connectionState = .connected
         log?.info("connected; protocol \(capabilities.map { "\($0.major).\($0.minor)" } ?? "legacy", privacy: .public)")
@@ -541,16 +547,25 @@ public final class XRCRemote {
             guard gap != 0, gap < 128 else { return }   // duplicate or older notification
             if gap > 1 { log?.notice("button: \(Int(gap) - 1, privacy: .public) change(s) not received") }
         }
+        var missed = current.missedSinceDelivered
+        if let last = current.lastSequence { missed += Int(report.sequence &- last) - 1 }
         current.lastSequence = report.sequence
+        current.missedSinceDelivered = missed
         link = current
-        applyButton(report.isPressed, receivedAt: receivedAt)
+        let sequence = XRCEventSequence(number: Int(report.sequence), missedBefore: missed)
+        if applyButton(report.isPressed, receivedAt: receivedAt, sequence: sequence) {
+            link?.missedSinceDelivered = 0
+        }
     }
 
     /// The only place button events are produced: an event is emitted only on a change of state.
-    func applyButton(_ pressed: Bool, receivedAt: ContinuousClock.Instant) {
-        guard pressed != isButtonPressed else { return }
+    /// Returns true if an event was emitted.
+    @discardableResult
+    func applyButton(_ pressed: Bool, receivedAt: ContinuousClock.Instant, sequence: XRCEventSequence? = nil) -> Bool {
+        guard pressed != isButtonPressed else { return false }
         isButtonPressed = pressed
-        hub.yield(.init(event: pressed ? .buttonPressed : .buttonReleased, receivedAt: receivedAt))
+        hub.yield(XRCEvent(kind: pressed ? .buttonPressed : .buttonReleased, receivedAt: receivedAt, sequence: sequence))
+        return true
     }
 
     // MARK: Waiters

@@ -12,11 +12,11 @@ public enum PublicUsage {
         }
     }
 
-    public static func label(for event: XRCEvent) -> String {
+    public static func label(for event: XRCEvent.Kind) -> String {
         switch event {
         case .buttonPressed: "Down"
         case .buttonReleased: "Up"
-        @unknown default: "Other"
+        default: "Other"
         }
     }
 
