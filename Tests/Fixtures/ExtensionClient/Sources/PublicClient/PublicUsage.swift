@@ -1,0 +1,47 @@
+import XRCKit
+
+/// Uses only XRCKit's public API, as an app would. Compiling this target checks that the public API is
+/// usable from another module without SPI, and that clients handle future enum cases.
+@MainActor
+public enum PublicUsage {
+    public static func label(for state: XRCConnectionState) -> String {
+        switch state {
+        case .connected: "Connected"
+        case .connecting, .waitingForRemote: "Looking for your remote"
+        default: "Not connected"
+        }
+    }
+
+    public static func label(for event: XRCEvent) -> String {
+        switch event {
+        case .buttonPressed: "Down"
+        case .buttonReleased: "Up"
+        @unknown default: "Other"
+        }
+    }
+
+    public static func message(for error: XRCError) -> String {
+        switch error {
+        case .notConnected: "Connect your remote first."
+        case .firmwareUpdateRequired: "Update your remote's firmware."
+        case .bluetoothUnavailable(let availability): "Bluetooth: \(availability)"
+        default: error.description
+        }
+    }
+
+    /// Typed throws: the error is an `XRCError` without casting.
+    public static func buzz(_ remote: XRCRemote) async -> String? {
+        do {
+            try await remote.vibrate(.short)
+            return nil
+        } catch {
+            return message(for: error)
+        }
+    }
+
+    public static func makeRemote() -> XRCRemote {
+        var configuration = XRCConfiguration()
+        configuration.selectionMode = .coreBluetooth
+        return XRCRemote(configuration: configuration)
+    }
+}
