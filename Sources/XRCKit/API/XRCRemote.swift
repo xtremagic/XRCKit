@@ -52,11 +52,8 @@ public final class XRCRemote {
     @ObservationIgnored private var waiters: [UUID: CheckedContinuation<Result<Void, XRCError>, Never>] = [:]
     @ObservationIgnored private var waiterTimeouts: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var nearby: NearbySession?
-    @ObservationIgnored var extensions: [ObjectIdentifier: any AnyRemoteExtension] = [:]
-    @ObservationIgnored var extensionHandlers: [UUID: [@MainActor (Data) -> Void]] = [:]
-    /// The links given to extensions for the current connection, by extension type.
-    @ObservationIgnored var extensionLinks: [ObjectIdentifier: ExtensionLink] = [:]
-    @ObservationIgnored var dispatchTime: ContinuousClock.Instant?
+    /// The open maintenance session, if any. Held weakly: a session released by its owner ends.
+    @ObservationIgnored weak var maintenance: XRCMaintenanceSession?
 
     /// How long a connection may take before the state shows ``XRCConnectionState/waitingForRemote``.
     @ObservationIgnored package var connectingGracePeriod: Duration = .seconds(5)
@@ -303,8 +300,12 @@ public final class XRCRemote {
         guard availability == .poweredOn || availability == .notStarted else { throw .bluetoothUnavailable(availability) }
         guard selection != nil else { throw .noSelection }
         guard let link, link.isReady else { throw .notConnected }
+        if maintenance?.isOpen == true { throw .busy }
         return link
     }
+
+    /// Attributes whose notifications the engine itself uses.
+    var engineAttributes: Set<UUID> { [XRCProtocol.button] }
 
     // MARK: Connection management
 
@@ -397,14 +398,8 @@ public final class XRCRemote {
         link = nil
         isButtonPressed = false
         isVibrating = false
-        extensionHandlers = [:]
-        let links = extensionLinks
-        extensionLinks = [:]
-        // Only extensions that were prepared for this connection are told that it closed.
-        for (key, extensionLink) in links {
-            extensionLink.close()
-            extensions[key]?.linkDidClose()
-        }
+        maintenance?.close()
+        maintenance = nil
     }
 
     // MARK: Bluetooth events
@@ -500,21 +495,12 @@ public final class XRCRemote {
         consecutiveFailures = 0
         firmwareVersion = (version?.isEmpty == false) ? version : nil
         isButtonPressed = initialButton?.isPressed ?? false
-        isFirmwareUpdateRequired = !ready.isModern && !extensions.values.contains { $0.handlesLegacyFirmware }
+        isFirmwareUpdateRequired = !ready.isModern
         connectionState = .connected
         log?.info("connected; protocol \(capabilities.map { "\($0.major).\($0.minor)" } ?? "legacy", privacy: .public)")
         resumeWaiters(.success(()))
         // A change notified while preparing, newer than the state just read, is a real event.
         if let pending { buttonReported(pending.report, receivedAt: pending.receivedAt) }
-        for (key, item) in extensions where epoch == token {
-            prepareExtension(key, item, epoch: token)
-        }
-    }
-
-    func prepareExtension(_ key: ObjectIdentifier, _ item: any AnyRemoteExtension, epoch token: Int) {
-        let extensionLink = ExtensionLink(remote: self, epoch: token)
-        extensionLinks[key] = extensionLink
-        item.prepare(extensionLink)
     }
 
     private func disconnected(_ id: UUID) {
@@ -540,15 +526,10 @@ public final class XRCRemote {
             }
             return
         }
-        if attribute == XRCProtocol.button, current.isModern {
-            guard let report = ButtonReport(value) else { return }
+        if attribute == XRCProtocol.button, current.isModern, let report = ButtonReport(value) {
             buttonReported(report, receivedAt: receivedAt)
-            return
         }
-        guard let handlers = extensionHandlers[attribute] else { return }
-        dispatchTime = receivedAt
-        defer { dispatchTime = nil }
-        for handler in handlers { handler(value) }
+        maintenance?.deliver(value, from: attribute)
     }
 
     /// Applies a Button report from the public protocol, using its sequence number: a report equal to or
@@ -570,10 +551,6 @@ public final class XRCRemote {
         guard pressed != isButtonPressed else { return }
         isButtonPressed = pressed
         hub.yield(.init(event: pressed ? .buttonPressed : .buttonReleased, receivedAt: receivedAt))
-    }
-
-    func setFirmwareUpdateRequired(_ value: Bool) {
-        if isFirmwareUpdateRequired != value { isFirmwareUpdateRequired = value }
     }
 
     // MARK: Waiters

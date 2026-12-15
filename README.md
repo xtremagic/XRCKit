@@ -104,10 +104,10 @@ xcodebuild test -scheme XRCKit \
   -parallel-testing-enabled NO
 ```
 
-A separate client package, `Tests/Fixtures/ExtensionClient`, checks the public API from another module:
+A separate client package, `Tests/Fixtures/ClientPackage`, checks the public API from another module:
 
 ```sh
-swift test --package-path Tests/Fixtures/ExtensionClient
+swift test --package-path Tests/Fixtures/ClientPackage
 ```
 
 The tests use a simulated Bluetooth environment (several remotes, range, Bluetooth state, permission);

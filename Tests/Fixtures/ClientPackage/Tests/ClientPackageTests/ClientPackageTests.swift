@@ -1,19 +1,18 @@
+import Foundation
 import Testing
-import ExtensionClient
+import MaintenanceClient
 import PublicClient
 import XRCKit
 
 @MainActor
 @Suite("Client package")
-struct ExtensionClientTests {
-    @Test("An add-on from another package installs through the extension point")
-    func installAcrossPackages() async {
+struct ClientPackageTests {
+    @Test("A maintenance tool from another package uses the maintenance channel")
+    func maintenanceAcrossPackages() async {
         let remote = PublicUsage.makeRemote()
-        let addOn = DemoAddOn.installed(on: remote)
-        #expect(DemoAddOn.installed(on: remote) === addOn)
-        #expect(!addOn.isAttached)
-        await #expect(throws: XRCError.notConnected) { try await addOn.readSomething() }
-        // Installing touched nothing: Bluetooth is still unused.
+        let tool = MaintenanceTool(remote: remote)
+        await #expect(throws: XRCError.noSelection) { try await tool.readRaw(UUID()) }
+        // Nothing touched Bluetooth.
         #expect(remote.availability == .notStarted)
         #expect(remote.connectionState == .noSelection)
     }

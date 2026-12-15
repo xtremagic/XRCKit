@@ -171,10 +171,8 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
 
     private func discoverAttributes(of peripheral: CBPeripheral) {
         discovery[peripheral.identifier] = Discovery()
-        peripheral.discoverServices([
-            CBUUID.xrc(XRCProtocol.service),
-            CBUUID.xrc(XRCProtocol.deviceInformation),
-        ])
+        // Every service: the engine picks what it knows; maintenance may use the others.
+        peripheral.discoverServices(nil)
     }
 
     private func servicesDiscovered(_ peripheral: CBPeripheral, error: Error?) {

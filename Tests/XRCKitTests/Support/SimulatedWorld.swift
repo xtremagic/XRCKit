@@ -27,6 +27,8 @@ final class SimulatedRemote {
     var failingReads = 0
     /// Called after the Button value has been read for a central, before the read completes.
     var afterButtonRead: (() -> Void)?
+    /// Attributes beyond those of its firmware (maintenance tests).
+    var extraAttributes: Set<UUID> = []
     /// Values returned by reads of attributes other than the public ones.
     var extraValues: [UUID: Data] = [:]
     weak var world: SimulatedWorld?
@@ -40,10 +42,10 @@ final class SimulatedRemote {
     var attributes: Set<UUID> {
         switch firmware {
         case .modern:
-            [XRCProtocol.capabilities, XRCProtocol.button, XRCProtocol.vibration, XRCProtocol.identify,
-             XRCProtocol.firmwareRevision]
+            extraAttributes.union([XRCProtocol.capabilities, XRCProtocol.button, XRCProtocol.vibration,
+                                   XRCProtocol.identify, XRCProtocol.firmwareRevision])
         case .legacy(let extra):
-            extra
+            extraAttributes.union(extra)
         }
     }
 
@@ -72,7 +74,7 @@ final class SimulatedRemote {
         world?.notify(from: self, attribute: XRCProtocol.button, value: ButtonReport(isPressed: pressed, sequence: sequence).data)
     }
 
-    /// Notifies an arbitrary attribute (extension tests).
+    /// Notifies an arbitrary attribute (maintenance tests).
     func send(_ value: Data, from attribute: UUID) {
         world?.notify(from: self, attribute: attribute, value: value)
     }
