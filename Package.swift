@@ -18,5 +18,7 @@ let package = Package(
         // Virtual remotes for tests, previews and demos. Depends on XRCKit; XRCKit never depends on it.
         .target(name: "XRCKitTesting", dependencies: ["XRCKit"]),
         .testTarget(name: "XRCKitTests", dependencies: ["XRCKit", "XRCKitTesting"]),
+        // XRCKitTesting through its public API only, as a developer uses it.
+        .testTarget(name: "XRCKitTestingTests", dependencies: ["XRCKit", "XRCKitTesting"]),
     ]
 )
