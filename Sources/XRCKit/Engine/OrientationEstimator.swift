@@ -3,7 +3,7 @@ import Foundation
 /// Turns accelerometer readings, in the remote's axes, into an ``XRCOrientation``.
 ///
 /// Pure and driven by the readings' reception times: no timer, so nothing runs between readings.
-/// Adapted from RemoteControlKit's estimator (same angles, smoothing and position axes), with a minimum
+/// Adapted from an earlier estimator for the remote (same angles, smoothing and position axes), with a minimum
 /// duration before a position changes, a magnitude check, and stillness measured in time rather than in
 /// readings.
 struct OrientationEstimator {

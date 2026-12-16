@@ -136,7 +136,7 @@ public struct XRCOrientation: Hashable, Sendable {
 
 /// How XRCKit turns accelerometer readings into an ``XRCOrientation``.
 ///
-/// The defaults come from RemoteControlKit and the first XRC prototypes; they aren't calibrated for the
+/// The defaults come from the first XRC prototypes; they aren't calibrated for the
 /// final hardware and may change. Adjust them to your routine: a longer ``minimumDuration`` ignores brief
 /// tilts, a shorter one reacts sooner.
 public struct XRCOrientationSettings: Hashable, Sendable {
@@ -178,7 +178,7 @@ public struct XRCOrientationSettings: Hashable, Sendable {
 
 /// The remote's axes and its accelerometer chip's.
 ///
-/// Measured on the remote with RemoteControlKit (2026-09-29): the chip reads −1 g on Z face up, +1 g on
+/// Measured on the remote (2026-09-29): the chip reads −1 g on Z face up, +1 g on
 /// Y upright and +1 g on X with the left side up. So the chip's X points to the remote's left, Y to its top
 /// and Z out of its back: the remote's axes are the chip's turned half a turn around Y. The gyroscope is in
 /// the same chip and shares its axes (deduced from the chip, not measured).

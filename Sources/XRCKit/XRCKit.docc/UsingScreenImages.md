@@ -148,7 +148,7 @@ do {
   showing what it showed. The next image starts by discarding the incomplete one.
 - ``XRCError/notConnected``: the connection ended. Nothing is sent again after a reconnection, so a
   stale image never appears: show it again if it is still relevant.
-- ``XRCError/busy``: a maintenance session is open.
+- ``XRCError/busy``: the remote is reserved for another operation.
 - ``XRCError/timedOut`` or ``XRCError/communicationFailed(_:)``: a write wasn't acknowledged. If it was
   the last one, it may still have reached the remote, which then draws the image; otherwise the remote
   keeps showing what it showed. ``XRCScreen/lastContent`` keeps the previous content either way: show

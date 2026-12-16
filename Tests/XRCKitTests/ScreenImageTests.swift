@@ -315,7 +315,7 @@ struct ScreenImageConversionTests {
         #expect(throws: XRCError.self) { try XRCScreenImageSource(levels: Array(repeating: 1.5, count: 8192)) }
     }
 
-    @Test("The same results as RemoteControlKit's converter on the same pictures",
+    @Test("The same results as the earlier reference converter on the same pictures",
           arguments: [
             ("gradient-fit-none", "571fb8084c8113dbf1dd7c0aaba41a6f1c7d230a7f418e7df0c6cd2d13a5575e"),
             ("gradient-fit-fs", "29a20cda2bae2bb73bf671d68a9b9536bfa1a321165fa22882a6d5f246ef5e31"),
@@ -327,9 +327,9 @@ struct ScreenImageConversionTests {
             ("noise-stretch-fs", "abfb5ce992703ffd2a7532e448fb0d458d6c38d357a9e3e70c1b0a336d97819a"),
             ("noise-fit-none", "029e048bc699ea680607510368a495a93b1a9e52431bd30e39c037690a9e099b"),
           ])
-    func remoteControlKitReference(_ name: String, _ hash: String) throws {
-        // Hashes of RemoteControlKit 0.1.1's ScreenImageSource + ScreenImageConverter output for the same
-        // pictures and settings (generated once, outside this package).
+    func referenceConverter(_ name: String, _ hash: String) throws {
+        // Hashes of an earlier, independent converter's output for the same pictures and settings
+        // (generated once, outside this package).
         var seed: UInt32 = 12345
         let gradient = TestPicture.gray(256, 128) { x, _ in UInt8(x) }
         let disc = TestPicture.gray(300, 300) { x, y in

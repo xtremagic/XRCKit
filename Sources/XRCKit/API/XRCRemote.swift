@@ -120,7 +120,7 @@ public final class XRCRemote {
     @ObservationIgnored var screenWrites = 0
     /// The shortest time between two screen texts. A margin, not a measured limit: firmware 2.1.x takes one
     /// command per loop pass from a 10-message queue shared by every command, acknowledges a write before
-    /// drawing it, and drops commands silently when the queue is full. Kept from RemoteControlKit (200 ms,
+    /// drawing it, and drops commands silently when the queue is full. Kept from an earlier package (200 ms,
     /// an estimate); to revisit only with measurements on a remote.
     @ObservationIgnored package var screenTextInterval: Duration = .milliseconds(200)
     @ObservationIgnored private var screenPending: ScreenRequest?
@@ -371,8 +371,8 @@ public final class XRCRemote {
     ///
     /// Returns once the remote has accepted the vibration; ``isVibrating`` is then true until the remote
     /// reports its end. For patterns and library effects, see ``haptics``.
-    /// - Throws: ``XRCError/busy`` while a playback is in progress (nothing is queued) or a maintenance
-    ///   session is open; ``XRCError/notConnected``, ``XRCError/unsupported(_:)``,
+    /// - Throws: ``XRCError/busy`` while a playback is in progress (nothing is queued) or the remote is
+    ///   reserved for another operation; ``XRCError/notConnected``, ``XRCError/unsupported(_:)``,
     ///   ``XRCError/incompatibleFirmware``, ``XRCError/cancelled``, or ``XRCError/communicationFailed(_:)``.
     public func vibrate(_ vibration: XRCVibration = .standard) async throws(XRCError) {
         try await haptics.play(XRCHapticPattern(vibration))

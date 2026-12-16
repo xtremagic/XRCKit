@@ -105,7 +105,8 @@ public final class XRCHaptics {
     ///
     /// If the calling task is cancelled before the remote accepted the pattern, the rest isn't sent and the
     /// call throws ``XRCError/cancelled``; once accepted, nothing can stop it.
-    /// - Throws: ``XRCError/busy`` while a playback is in progress or a maintenance session is open;
+    /// - Throws: ``XRCError/busy`` while a playback is in progress or the remote is reserved for another
+    ///   operation;
     ///   ``XRCError/unsupported(_:)`` if the remote can play none of the pattern's versions (for example
     ///   ``XRCFeature/vibrationPauses`` for vibration steps with a pause, on firmware 2.1.x);
     ///   ``XRCError/cancelled``; ``XRCError/notConnected``, ``XRCError/noSelection``,

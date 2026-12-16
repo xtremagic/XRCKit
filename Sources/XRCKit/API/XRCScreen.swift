@@ -24,7 +24,7 @@ import Observation
 @Observable
 public final class XRCScreen {
     /// The text or image the remote last acknowledged on this connection; `nil` before the first one, after a
-    /// disconnection, and after a maintenance session wrote to the screen.
+    /// disconnection, and after another operation wrote to the screen.
     public internal(set) var lastContent: XRCScreenContent?
     /// The content waiting for its turn, if any.
     public internal(set) var pending: XRCScreenContent?
@@ -49,7 +49,7 @@ public final class XRCScreen {
     ///   ``XRCError/cancelled`` if the calling task is cancelled before the last write (the remote then keeps
     ///   showing what it showed); ``XRCError/notConnected`` if the connection ends first;
     ///   ``XRCError/unsupported(_:)`` for a remote without images (``XRCFeature/screenImage``);
-    ///   ``XRCError/busy`` during a maintenance session or if the remote refuses a write;
+    ///   ``XRCError/busy`` while the remote is reserved for another operation or if it refuses a write;
     ///   ``XRCError/timedOut``, ``XRCError/communicationFailed(_:)``, ``XRCError/noSelection``,
     ///   ``XRCError/bluetoothUnavailable(_:)`` or ``XRCError/incompatibleFirmware``.
     public func show(_ image: XRCScreenImage) async throws(XRCError) {

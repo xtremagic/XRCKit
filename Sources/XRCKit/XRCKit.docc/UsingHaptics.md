@@ -139,7 +139,7 @@ On firmware 2.1.x the remote adds a weak 20 ms pulse after vibration steps
 do throws(XRCError) {
     try await remote.haptics.play(pattern)
 } catch .busy {
-    // Another playback is in progress, or a maintenance session is open. Nothing was sent.
+    // Another playback is in progress. Nothing was sent.
 } catch .unsupported(let feature) {
     // This remote can't play this pattern, for example `.vibrationPauses` on firmware 2.1.x.
 } catch .cancelled {
@@ -172,7 +172,6 @@ away. Before the first connection they are ``XRCHapticCapabilities/none``.
   vibration. Cancelling ``XRCHaptics/waitUntilFinished()`` only stops waiting.
 - **A disconnection** ends the playback on XRCKit's side (``XRCHapticPlayback/End/connectionEnded``). The
   remote may finish it on its own. After the reconnection, nothing is replayed.
-- **A maintenance session** makes haptics busy until it ends.
 - **``XRCRemote/identify()``** is a playback too: refused while another plays, and it makes haptics busy
   while its three pulses play.
 - **Screen texts** wait for the end of a playback requested through XRCKit, because firmware 2.1.x
