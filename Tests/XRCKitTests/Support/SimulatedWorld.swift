@@ -485,6 +485,9 @@ struct Harness {
         try await remote.select(XRCNearbyRemote(id: simulated.id, name: simulated.name, isButtonHeld: false,
                                                 signalStrength: simulated.signalStrength))
         await settle()
+        // Swift Testing runs tests concurrently on the main actor: the connection may need more turns. A
+        // remote that can't connect leaves this bounded wait in the same state.
+        for _ in 0..<20 where remote.connectionState != .connected { await settle() }
     }
 }
 
