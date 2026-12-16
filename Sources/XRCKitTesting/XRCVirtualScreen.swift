@@ -61,14 +61,14 @@ public final class XRCVirtualScreen {
     package private(set) var textWrites: [Data] = []
 
     @ObservationIgnored private var buffer = [UInt8](repeating: 0, count: 1024)
-    /// The copy of the last complete image the firmware draws from (`displayImageBuffer`).
+    /// The copy of the last complete image the firmware draws from.
     @ObservationIgnored private var latestImage: XRCScreenImage?
 
     init() {}
 
     // MARK: Firmware behavior
 
-    /// A Screen Text write (`BLE.cpp`): copied into a 50-byte buffer; the remote clears the screen and
+    /// A Screen Text write: copied into a 50-byte buffer; the remote clears the screen and
     /// draws it. Returns what it draws.
     func receivedText(_ data: Data) -> Content {
         record(data, in: &textWrites)
@@ -76,7 +76,7 @@ public final class XRCVirtualScreen {
         return raw.allSatisfy({ $0 == " " }) || raw.isEmpty ? .blank : .text(raw)
     }
 
-    /// A Screen Image write (`BLE.cpp`, `ScreenImageCallbacks::onWrite`): appended at an offset; an empty
+    /// A Screen Image write: appended at an offset; an empty
     /// write resets the offset; a write that would overflow is dropped and resets it; a full buffer is
     /// queued for drawing and the offset starts over. Returns whether an image is complete.
     func receivedImageBytes(_ data: Data) -> Bool {
@@ -89,7 +89,7 @@ public final class XRCVirtualScreen {
             if receivedImageByteCount == buffer.count {
                 receivedImageByteCount = 0
                 record(Data(buffer), in: &completedImages)
-                // Copied into the one buffer queued messages point to (`displayImageBuffer`): an image
+                // Copied into the one buffer queued messages point to: an image
                 // completed before an earlier one is drawn replaces it there.
                 latestImage = try? XRCScreenImage(bitmap: Data(buffer))
                 return latestImage != nil

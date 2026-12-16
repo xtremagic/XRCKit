@@ -3,7 +3,7 @@ import Testing
 @testable import XRCKit
 @testable import XRCKitTesting
 
-// The virtual firmware's main loop, as firmware 2.1.x runs it (`main.cpp`, `BLE.cpp`): a queue of 10
+// The virtual firmware's main loop, as firmware 2.1.x runs it: a queue of 10
 // messages that a vibration stops, inputs read again when it ends.
 @MainActor
 @Suite("Virtual firmware 2.1.x main loop")

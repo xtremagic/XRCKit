@@ -138,10 +138,10 @@ public final class XRCVirtualRemote: Identifiable {
         playbackTimer?.cancel()
     }
     @ObservationIgnored private var nextPlaybackID = 0
-    /// Firmware 2.1.x: the main loop's queue (`xQueueCreate(10, …)`, `BLE.cpp`), while a vibration blocks it.
+    /// Firmware 2.1.x: the main loop's queue of 10 commands, while a vibration blocks it.
     @ObservationIgnored private var loopQueue: [LoopCommand] = []
-    /// Firmware 2.1.x: the button or the magnet changed during a vibration (`btnStateChanged`,
-    /// `hallStateChanged`): reported once, after it, with the state at that moment.
+    /// Firmware 2.1.x: the button or the magnet changed during a vibration: reported once, after it, with
+    /// the state at that moment.
     @ObservationIgnored private var buttonChangedWhileBlocked = false
     @ObservationIgnored private var magnetChangedWhileBlocked = false
 
@@ -252,7 +252,7 @@ public final class XRCVirtualRemote: Identifiable {
         case (.legacy, FirmwareAttribute.event):
             eventState.map { Data([$0]) } ?? Data()
         case (.legacy(let version?), FirmwareAttribute.updateStatus):
-            // State, error, progress (8 bytes), then the version marker's text (`BLE.cpp`).
+            // State, error, progress (8 bytes), then the version marker's text.
             Data([0, 0, 0, 0, 0, 0, 0, 0, 0, 0] + Array(version.utf8))
         default:
             extraValues[attribute]
@@ -488,7 +488,7 @@ public final class XRCVirtualRemote: Identifiable {
         }
         guard isLegacy else { return }
         // The main loop runs again: first the input flags raised meanwhile, each reported once with the
-        // current state (`loop()`, `main.cpp`), then the queued commands, until one blocks it again.
+        // current state, then the queued commands, until one blocks it again.
         if buttonChangedWhileBlocked {
             buttonChangedWhileBlocked = false
             report(kind: DraftRecord.buttonKind, state: isButtonPressed, legacyFlag: LegacyFlag.button)
@@ -533,8 +533,8 @@ public final class XRCVirtualRemote: Identifiable {
         case .text(let content):
             screen.draw(content)
         case .image:
-            // The queued message points to the shared copy of the last complete image
-            // (`displayImageBuffer`): it draws what that copy holds now.
+            // The queued message points to the shared copy of the last complete image: it draws what that
+            // copy holds now.
             screen.drawLatestImage()
         case .subscription:
             break

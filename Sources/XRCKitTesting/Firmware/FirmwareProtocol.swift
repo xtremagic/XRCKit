@@ -4,7 +4,7 @@ import Foundation
 // protocol 2.2 draft, not from XRCKit's own codecs: the simulator checks XRCKit against these values
 // instead of agreeing with it by construction.
 
-/// Attribute identifiers, as declared by the firmware (`BLE.cpp`) and the protocol 2.2 draft.
+/// Attribute identifiers, as declared by firmware 2.1.x and the protocol 2.2 draft.
 enum FirmwareAttribute {
     static let event = UUID(uuidString: "75ba2372-65f1-4f66-ae00-09b8fe776fa8")!
     static let led = UUID(uuidString: "88100a4d-1f98-4ab7-9151-8b3ffb990168")!
@@ -25,7 +25,7 @@ enum FirmwareAttribute {
     static let firmwareRevision = UUID(uuidString: "00002a26-0000-1000-8000-00805f9b34fb")!
 }
 
-/// Firmware 2.1.x Event value: one byte of flags (`main.cpp`). Button and magnet are states; tap and
+/// Firmware 2.1.x Event value: one byte of flags. Button and magnet are states; tap and
 /// double tap are set for one notification, then cleared without one.
 enum LegacyFlag {
     static let button: UInt8 = 0x01
@@ -62,7 +62,7 @@ enum DraftRecord {
     }
 }
 
-/// Accelerometer and Gyroscope values (`BLE.cpp`, `notify_accel`, `notify_gyro`): three Float32
+/// Accelerometer and Gyroscope values: three Float32
 /// little-endian, in the sensor chip's axes. The chip's X points to the remote's left, Y to its top, Z out
 /// of its back (measured on the remote, 2026-09-29): the remote's X and Z are the chip's, negated.
 enum SensorValue {
@@ -76,7 +76,7 @@ enum SensorValue {
     }
 }
 
-/// Free Haptic (`main.cpp`, `playFreeHaptic`): one byte per step, strength in bits 7–6, duration
+/// Free Haptic: one byte per step, strength in bits 7–6, duration
 /// `(bits 5–0) × 20 + 20` ms; a zero byte ends the list. After the last step the firmware plays 20 ms more
 /// at the lowest level.
 enum FreeHapticBytes {
@@ -94,7 +94,7 @@ enum FreeHapticBytes {
     }
 }
 
-/// Haptic Sequence (`BLE.cpp`): up to 8 bytes copied into the DRV2605L sequencer over the previous ones.
+/// Haptic Sequence: up to 8 bytes copied into the DRV2605L sequencer over the previous ones.
 /// A byte from 1 to 123 is a library effect, a byte with bit 7 set is a wait of `(byte − 128) × 10` ms, 0
 /// ends the sequence.
 enum EffectSequenceBytes {

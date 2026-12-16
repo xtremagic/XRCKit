@@ -74,7 +74,7 @@ struct ScreenImageValueTests {
 
     @Test("The firmware's own spade bitmap reads upright: tip on the top row's pixels 7 and 8, symmetric")
     func firmwareSpade() throws {
-        // XRCFirmware src/screen.cpp, spade_16 (16 × 16, 2 bytes per row), drawn with the same XBM routine.
+        // The firmware's 16 × 16 spade symbol (2 bytes per row), drawn with the same XBM routine.
         let spade: [UInt8] = [0x80, 0x01, 0xC0, 0x03, 0xE0, 0x07, 0xF0, 0x0F, 0xF8, 0x1F, 0xFC, 0x3F, 0xFE, 0x7F,
                               0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xBE, 0x7D, 0xB8, 0x1D, 0x80, 0x01,
                               0xC0, 0x03, 0xE0, 0x07]
