@@ -4,7 +4,7 @@ import XRCKit
 /// Texts and card suits on the remote's screen, with what XRCKit can and can't tell about them.
 struct ScreenTextScreen: View {
     @Bindable var model: DemoModel
-    @FocusState private var isEditing: Bool
+    @State private var isEditing = false
 
     private var remote: XRCRemote { model.remote }
 
@@ -25,12 +25,15 @@ struct ScreenTextScreen: View {
 
     private var editorSection: some View {
         Section {
-            TextField("Text for the remote", text: $model.screenDraft, axis: .vertical)
-                .lineLimit(2...4)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.characters)
-                .keyboardType(.asciiCapable)
-                .focused($isEditing)
+            ScreenTextField(text: $model.screenDraft, isFocused: $isEditing, placeholder: "Text for the remote")
+                .overlay(alignment: .topLeading) {
+                    if model.screenDraft.isEmpty {
+                        Text("Text for the remote")
+                            .foregroundStyle(.tertiary)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
 
             HStack(spacing: 8) {
                 ForEach(XRCCardSuit.allCases, id: \.self) { suit in
@@ -52,14 +55,17 @@ struct ScreenTextScreen: View {
                     .foregroundStyle(model.draftScreenText == nil ? Color.red : Color.secondary)
             }
 
+            Toggle("Convert to ASCII", isOn: $model.convertsScreenDraft)
             Toggle("Live Updates", isOn: $model.liveScreenUpdates)
         } header: {
             Text("Text")
         } footer: {
             if let problem = model.draftProblem {
                 Text(problem).foregroundStyle(.red)
+            } else if model.convertsScreenDraft {
+                Text("Accents are removed and typographic punctuation becomes ASCII; the preview shows the converted text. Emoji and other scripts are still refused.")
             } else {
-                Text("Letters, digits, punctuation, line breaks and the four suits. A suit takes 3 bytes. Texts are checked, never altered.")
+                Text("Letters, digits, punctuation, line breaks and the four suits. A suit takes 3 bytes. Texts are checked, never altered: turn on Convert to ASCII for accents.")
             }
         }
     }
@@ -77,7 +83,7 @@ struct ScreenTextScreen: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
         } header: {
-            Text("Preview")
+            Text(model.draftWasConverted ? "Preview (converted)" : "Preview")
         } footer: {
             Text("Approximate: the remote uses its own font and wraps lines between words. About two lines fit; the rest isn't drawn.")
         }
@@ -119,7 +125,7 @@ struct ScreenTextScreen: View {
             } else if let error = model.commandError {
                 Text(error).foregroundStyle(.red)
             } else {
-                Text("With Live Updates, every change is sent. XRCKit writes texts at least 200 ms apart and waits for the end of a vibration; a text replaced by a newer one before it was sent is logged as superseded.")
+                Text("With Live Updates, every change is sent. XRCKit writes texts at least 200 ms apart (a safety margin: the remote reports neither drawn nor dropped texts) and waits for the end of a vibration; a text replaced by a newer one before it was sent is logged as superseded.")
             }
         }
     }

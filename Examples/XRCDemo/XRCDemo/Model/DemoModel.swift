@@ -32,6 +32,14 @@ final class DemoModel {
             Task { await showDraft() }
         }
     }
+    /// Converts accents and typographic punctuation to ASCII (`XRCScreenText(converting:)`). Off by default:
+    /// XRCKit never alters a text unless asked.
+    var convertsScreenDraft = false {
+        didSet {
+            guard convertsScreenDraft != oldValue, liveScreenUpdates, draftScreenText != nil, canShowText else { return }
+            Task { await showDraft() }
+        }
+    }
     /// Sends the draft at every change, and once when turned on.
     var liveScreenUpdates = false {
         didSet {
@@ -149,12 +157,25 @@ final class DemoModel {
     // MARK: Screen
 
     /// The draft as a screen text, or nil if the remote can't draw it (see ``draftProblem``).
-    var draftScreenText: XRCScreenText? { try? XRCScreenText(screenDraft) }
+    var draftScreenText: XRCScreenText? { try? makeDraftText() }
+
+    /// Whether the conversion changed the draft: the preview then shows the converted text.
+    var draftWasConverted: Bool {
+        guard convertsScreenDraft, let text = draftScreenText else { return false }
+        // Compared with the strict reading, not the typed string: a suit typed with a variation selector
+        // is the same text.
+        guard let strict = try? XRCScreenText(screenDraft) else { return true }
+        return strict != text
+    }
+
+    private func makeDraftText() throws(XRCError) -> XRCScreenText {
+        convertsScreenDraft ? try XRCScreenText(converting: screenDraft) : try XRCScreenText(screenDraft)
+    }
 
     /// Why the draft can't be sent, in XRCKit's words.
     var draftProblem: String? {
         do throws(XRCError) {
-            _ = try XRCScreenText(screenDraft)
+            _ = try makeDraftText()
             return nil
         } catch .invalidArgument(let detail) {
             return detail.prefix(1).uppercased() + detail.dropFirst() + "."

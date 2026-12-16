@@ -67,6 +67,20 @@ struct ScreenDraftTests {
         #expect(model.screenDraft == "Café")
     }
 
+    @Test func conversionIsExplicit() {
+        let model = DemoModel()
+        model.screenDraft = "Élodie’s cœur ♥"
+        #expect(model.draftScreenText == nil)
+        #expect(!model.draftWasConverted)
+        model.convertsScreenDraft = true
+        #expect(model.draftScreenText?.description == "Elodie's coeur ♥")
+        #expect(model.draftWasConverted)
+        #expect(model.screenDraft == "Élodie’s cœur ♥")   // the typed text is kept
+        model.screenDraft = "A😀"
+        #expect(model.draftScreenText == nil)
+        #expect(model.draftProblem?.contains("no ASCII equivalent") == true)
+    }
+
     @Test func textWithoutARemoteIsLoggedAsFailed() async {
         let model = DemoModel()
         model.screenDraft = "7♦"
@@ -75,5 +89,18 @@ struct ScreenDraftTests {
         #expect(model.log.entries.last?.title == "Text failed")
         #expect(model.log.entries.last?.details.first == "\u{201C}7♦\u{201D}")
         #expect(model.commandError != nil)
+    }
+}
+
+@MainActor
+struct ScreenConversionPreviewTests {
+    @Test func previewSaysConvertedOnlyWhenTheTextChanged() {
+        let model = DemoModel(log: EventLog(capacity: 10))
+        model.convertsScreenDraft = true
+        model.screenDraft = "A\u{2665}\u{FE0F}"
+        #expect(model.draftScreenText != nil)
+        #expect(!model.draftWasConverted)
+        model.screenDraft = "\u{C9}LODIE"
+        #expect(model.draftWasConverted)
     }
 }
