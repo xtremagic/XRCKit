@@ -23,7 +23,7 @@ XRCKit can't use at all stays connected, reports ``XRCFirmwareSupport/unsupporte
 
 | Firmware | Support | Notes |
 | --- | --- | --- |
-| 2.1.2 | ``XRCFirmwareSupport/verified`` | The reference. Protocol checked against the firmware source and simulated in XRCKit's tests. Validation on hardware is in progress. |
+| 2.1.2 | ``XRCFirmwareSupport/verified`` | The reference. Protocol checked against the firmware source and simulated in XRCKit's tests. On a prototype remote: selection, connection, reconnection, button, magnet, taps as the firmware reports them, vibrations, `identify()` and background use checked; the double-tap handling, haptic patterns, screen texts and images, and motion not yet. |
 | Other 2.1.x (2.1.1, the first 2.1 build) | ``XRCFirmwareSupport/assumedCompatible`` | Same protocol, not checked one by one. The first 2.1 build doesn't report its version and has no screen image. |
 | Protocol 2.2 | ``XRCFirmwareSupport/assumedCompatible`` | Supported by XRCKit; no firmware implements it yet. Minor versions above 2.2 are accepted. |
 | Anything else, or protocol 3 and later | ``XRCFirmwareSupport/unsupported`` | Update XRCKit or the firmware. |

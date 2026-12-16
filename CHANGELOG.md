@@ -4,7 +4,13 @@ All notable changes to XRCKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
-## [Unreleased] — 0.2.0
+## [0.2.0] — 2026-12-16
+
+A pre-release for early integration, before 1.0. Tested on the Mac and on iOS 26.5 and 27.2 Simulators,
+with virtual remotes. On a real remote (firmware 2.1.2, one prototype), only selection, connection,
+reconnection, button, magnet, taps as the firmware reports them, vibrations, `identify()` and background
+use were checked. The double-tap handling added since, haptic patterns, screen texts and images, motion and
+the 2.2 protocol are tested in simulation only.
 
 ### Changed
 

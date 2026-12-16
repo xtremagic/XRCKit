@@ -8,7 +8,8 @@ and XRCKitTesting for its Virtual Remote mode.
 ## Open and run
 
 1. Open `Examples/XRCDemo/XRCDemo.xcodeproj` in Xcode 26 or later. Xcode resolves XRCKit from the
-   repository's root (`../..`); there is no other dependency.
+   repository's root (`../..`); there is no other dependency. The app's own version, in its project, is
+   unrelated to XRCKit's.
 2. In the Simulator, choose the **XRCDemo** scheme and run. The Simulator has no Bluetooth: in the Remote
    tab, choose **Virtual** to use a virtual remote (see below). In Physical mode, choosing a remote reports
    that Bluetooth is unavailable.

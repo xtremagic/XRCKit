@@ -4,9 +4,11 @@ XRCKit is a Swift package for using an **XRC** Bluetooth LE remote in an iOS app
 their remote, stay connected to it, receive its button presses, make it vibrate, show texts and images on
 its screen and follow its motion.
 
-> **Status: early development (unreleased).** The API may change before 1.0. XRCKit works with remotes
-> running firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements
-> yet; see `device` for what the connected remote offers.
+> **Status: 0.2.0, a pre-release.** The API may change before 1.0. XRCKit works with remotes running
+> firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements yet; see
+> `device` for what the connected remote offers. Only part of XRCKit has been checked on a real remote so
+> far (see [Firmware Compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md)); the rest is
+> tested in simulation only.
 
 ## Features
 
@@ -51,7 +53,7 @@ Add the package to your app with Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.1.0")),
+    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.2.0")),
 ],
 targets: [
     .target(name: "MyApp", dependencies: ["XRCKit"]),
@@ -65,7 +67,19 @@ targets: [
 XRCKitTesting depends on XRCKit, never the reverse: an app that links only XRCKit contains no
 simulation code.
 
-No version has been tagged yet; until then, depend on a specific revision.
+Before 1.0, a minor version may break the API: `.upToNextMinor` keeps your app on 0.2.x.
+
+## Versions
+
+Three version numbers are independent:
+
+- **XRCKit**, this package: Semantic Versioning, tags `vX.Y.Z`; this release is 0.2.0. Changes are listed
+  in [CHANGELOG.md](CHANGELOG.md).
+- **The remote's firmware**: 2.1.x today, and the 2.2 protocol. XRCKit reads it at each connection
+  (`device.firmwareVersion`, `device.support`); see
+  [Firmware Compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md).
+- **XRCDemo**, the example app: not released on its own; it builds against the XRCKit of the same
+  checkout, and the version in its Xcode project is the app's, not XRCKit's.
 
 ## Quick start
 
@@ -206,7 +220,7 @@ swift test        # runs on the Mac, with a simulated Bluetooth environment
 On an iOS Simulator:
 
 ```sh
-xcodebuild test -scheme XRCKit \
+xcodebuild test -scheme XRCKit-Package \
   -destination 'platform=iOS Simulator,name=iPhone 17e' \
   -parallel-testing-enabled NO
 ```
