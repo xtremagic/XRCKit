@@ -15,8 +15,13 @@ All notable changes to XRCKit are documented here. The format follows
   `sequence` (`XRCEventSequence?`). Filter with `event.kind == .buttonPressed`.
 - `isButtonPressed` is `Bool?`: `nil` while the state isn't known.
 - `maximumAge` counts from the physical time when the remote provides one.
-- `vibrate(_:)` uses the Free Haptic characteristic; durations are rounded to 20 ms.
-- `identify()` is composed by XRCKit: the remote's name on its screen and three pulses.
+- `vibrate(_:)` plays through `remote.haptics`: it throws `XRCError.busy` while another playback is in
+  progress, and `isVibrating` lasts until the remote reports the end (or XRCKit's time limit).
+- `XRCVibration(strength:duration:)` no longer rounds: a duration that isn't a multiple of 20 ms throws;
+  `XRCVibration.playableDuration(nearestTo:)` rounds explicitly.
+- `identify()` is composed by XRCKit: the remote's name on its screen and three pulses; it is a haptic
+  playback, refused while another plays.
+- Screen texts wait for the end of a haptic playback as the remote reports it, not for a fixed duration.
 
 ### Added
 
@@ -27,6 +32,16 @@ All notable changes to XRCKit are documented here. The format follows
 - `XRCConfiguration.selectionKey`, for several remotes at once.
 - `XRCError.unsupported(_:)` and `XRCError.incompatibleFirmware`.
 - `XRCFeature`, `XRCEvent.Kind` and `XRCVibration.Strength` conform to `CaseIterable`.
+- Haptics, under `remote.haptics` (`XRCHaptics`): `play(_:)`, `waitUntilFinished()`, `current`,
+  `lastPlayback`, `isPlaying`, `capabilities` (`XRCHapticCapabilities`), `supports(_:)`, `version(of:)`,
+  `expectedDuration(of:)`. `XRCHapticPattern` of vibration steps (`XRCHapticStep`: vibrations and, where
+  the remote announces them, silent pauses; 50 slots) or of library effects (`XRCHapticEffectStep`,
+  `XRCHapticEffect`: the 122 effects of the chip's library without effect 118, and waits; 8 steps), or
+  both; 15 predefined patterns (`XRCHapticPattern.predefined`). `XRCHapticPlayback` tells how a playback
+  ended: reported, estimated, not reported before XRCKit's time limit, or connection ended.
+  `XRCHapticDuration` distinguishes nominal durations from lower bounds. One playback at a time, nothing
+  queued, nothing replayed after a reconnection.
+- `XRCFeature.vibrationPauses` (protocol 2.2, Capabilities bit 13).
 - `XRCTapMode` and `events(maximumAge:taps:)`: by default (`.exclusive`) a double tap is delivered alone,
   and a tap once it can't be the start of a double tap (350 ms, provisional); `.immediate` delivers taps as
   the remote reports them. Remotes that report exclusive gestures (protocol 2.2, Capabilities bit 12) are
@@ -47,7 +62,8 @@ All notable changes to XRCKit are documented here. The format follows
   (provisional defaults); `XRCSensorState` and the rate actually received. A sensor is subscribed only
   while a stream needs it, with one Bluetooth subscription shared by all streams.
 - `Examples/XRCDemo`, an iOS example app that uses XRCKit's public API only.
-- A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API).
+- A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API). Its
+  Haptic Sequence writes are checked like the public API's, and it plays only a sequence it wrote.
 
 ### Removed
 

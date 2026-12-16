@@ -18,7 +18,10 @@ follow its motion.
 - Button, magnet, tap and double-tap events, as `AsyncStream`s, with any number of independent
   subscribers; one event per gesture (a double tap never preceded by a tap), or taps as reported; states
   known without being mistaken for events; no replay after a reconnection.
-- Simple vibration (three strengths, 20 ms to 2 s) and identification of the remote in use.
+- Haptics: simple vibrations (three strengths, 20 ms to 2 s), 15 predefined patterns, custom patterns of
+  vibration steps or of the haptic chip's effects, playback state and capabilities; one playback at a time,
+  nothing queued, every pattern checked before sending and never altered; identification of the remote in
+  use.
 - Short texts and card suits on the remote's screen, checked before sending, with honest status: the
   remote never reports what its screen shows; an explicit conversion for text typed by users.
 - Accelerometer and gyroscope readings in physical units and in the remote's axes, and the remote's tilt
@@ -91,11 +94,30 @@ struct ContentView: View {
 Choosing a remote depends on the selection mode; see
 [Getting Started](Sources/XRCKit/XRCKit.docc/GettingStarted.md).
 
+### Haptics
+
+```swift
+try await remote.vibrate(.short)                       // a simple vibration
+try await remote.haptics.play(.doublePulse)            // a predefined pattern
+
+let code = try XRCHapticPattern([                      // a custom pattern: long, short, short
+    .vibrate(.strong, for: .milliseconds(400)),
+    .vibrate(.light, for: .milliseconds(100)),
+    .vibrate(.strong, for: .milliseconds(100)),
+])
+try await remote.haptics.play(code)
+try await remote.haptics.waitUntilFinished()           // until the remote reports the end
+```
+
+See [Using haptics](Sources/XRCKit/XRCKit.docc/UsingHaptics.md) for the limits of each firmware.
+
 ## Documentation
 
 - [Getting Started](Sources/XRCKit/XRCKit.docc/GettingStarted.md): setup, Info.plist, selection.
 - [Choosing a remote](Sources/XRCKit/XRCKit.docc/ChoosingARemote.md): the two selection modes.
 - [Events and timing](Sources/XRCKit/XRCKit.docc/EventsAndTiming.md): what event streams guarantee.
+- [Using haptics](Sources/XRCKit/XRCKit.docc/UsingHaptics.md): vibrations, patterns, effects, playback,
+  interruptions.
 - [Using the screen](Sources/XRCKit/XRCKit.docc/UsingTheScreen.md): texts, card suits, fast updates.
 - [Using motion](Sources/XRCKit/XRCKit.docc/UsingMotion.md): axes, units, rate, orientation, energy.
 - [Firmware compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md): supported firmware and
@@ -105,7 +127,8 @@ Choosing a remote depends on the selection mode; see
 ## Example app
 
 [`Examples/XRCDemo`](Examples/XRCDemo/README.md) is an iOS app built on XRCKit's public API: choosing and
-connecting a remote, live events, the event log, a vibration and `identify()`, screen texts and motion. Open
+connecting a remote, live events, the event log, haptics (vibrations, patterns, effects, a pattern editor)
+and `identify()`, screen texts and motion. Open
 `Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package from this repository.
 
 ## Building and testing
