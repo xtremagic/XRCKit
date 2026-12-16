@@ -48,6 +48,8 @@ public final class XRCHaptics {
     @ObservationIgnored private var staleReportsExpiry: ContinuousClock.Instant?
     @ObservationIgnored private var finishWaiters: [UUID: CheckedContinuation<Result<XRCHapticPlayback?, XRCError>, Never>] = [:]
     @ObservationIgnored private var idleWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    /// Calls waiting for a playback (resource tests).
+    var waiterCount: Int { finishWaiters.count + idleWaiters.count }
 
     /// Added to the expected duration to give the time limit for an end report. Not a measured value.
     @ObservationIgnored package var endMargin: Duration = .seconds(1)

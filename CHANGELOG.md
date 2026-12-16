@@ -29,6 +29,9 @@ All notable changes to XRCKit are documented here. The format follows
   next image. If that write gets no answer, later images to that remote are sent without it.
 - XRCKit's timers (tap window, connection timeouts, reconnection delays, screen spacing, `identify()`)
   run on the engine's clock, so virtual remotes control them.
+- An `XRCRemote` released by its owner stops its timers, ends its nearby-remotes stream and ends the
+  playback in progress (`.connectionEnded`): a task waiting in `haptics.waitUntilFinished()` returns, and
+  no task stays asleep on the clock. Virtual remotes stop their motion and playback timers when released.
 
 ### Added
 

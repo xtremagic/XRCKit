@@ -52,6 +52,8 @@ public final class XRCMotion {
     @ObservationIgnored private var accelerationStreams: [UUID: AsyncStream<XRCMotionSample>.Continuation] = [:]
     @ObservationIgnored private var rotationStreams: [UUID: AsyncStream<XRCMotionSample>.Continuation] = [:]
     @ObservationIgnored private var orientationStreams: [UUID: AsyncStream<XRCOrientation>.Continuation] = [:]
+    /// Open motion streams (resource tests).
+    var streamCount: Int { accelerationStreams.count + rotationStreams.count + orientationStreams.count }
     @ObservationIgnored private var estimator = OrientationEstimator(settings: XRCOrientationSettings())
     /// The position and stillness last delivered by ``orientationChanges()``.
     @ObservationIgnored private var lastChange: (position: XRCOrientation.Position, isStill: Bool)?

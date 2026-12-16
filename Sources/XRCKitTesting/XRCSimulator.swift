@@ -354,6 +354,11 @@ package final class SimulatedCentral: XRCCentral {
     private var scanTask: Task<Void, Never>?
     private var pendingResponses: [UUID: [PendingResponse]] = [:]
 
+    /// Released with its remote: the advertising loop stops instead of waiting on the clock.
+    isolated deinit {
+        scanTask?.cancel()
+    }
+
     /// The answer to an operation, which may come late, never, or be cut by a disconnection.
     private final class PendingResponse {
         var continuation: CheckedContinuation<Result<Void, XRCError>, Never>?

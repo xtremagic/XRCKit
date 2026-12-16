@@ -131,6 +131,12 @@ public final class XRCVirtualRemote: Identifiable {
     @ObservationIgnored weak var world: XRCSimulator?
     @ObservationIgnored private var motionTask: Task<Void, Never>?
     @ObservationIgnored private var playbackTimer: Task<Void, Never>?
+
+    /// Released: no motion reading or playback end is left waiting on the simulator's clock.
+    isolated deinit {
+        motionTask?.cancel()
+        playbackTimer?.cancel()
+    }
     @ObservationIgnored private var nextPlaybackID = 0
     /// Firmware 2.1.x: the main loop's queue (`xQueueCreate(10, …)`, `BLE.cpp`), while a vibration blocks it.
     @ObservationIgnored private var loopQueue: [LoopCommand] = []

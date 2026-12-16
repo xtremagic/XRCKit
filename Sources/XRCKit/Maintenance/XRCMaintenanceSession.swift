@@ -101,6 +101,13 @@ public final class XRCMaintenanceSession {
         weak var session: XRCMaintenanceSession?
     }
 
+    /// Whether the one-session-per-remote registry still has an entry for `peripheral` (resource tests;
+    /// the registry is shared by the tests running in parallel, each with its own remotes).
+    static func isRegistered(_ peripheral: UUID) -> Bool { sessions[peripheral] != nil }
+
+    /// Notification streams still open (resource tests).
+    var streamCount: Int { streams.values.reduce(0) { $0 + $1.count } }
+
     /// Whether a session of any `XRCRemote` of the process is open on the remote `peripheral`.
     static func isOpen(on peripheral: UUID) -> Bool {
         sessions[peripheral]?.session?.isOpen == true

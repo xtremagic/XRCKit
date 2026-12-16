@@ -75,6 +75,8 @@ public final class XRCRemote {
     @ObservationIgnored private var consecutiveFailures = 0
     @ObservationIgnored private var waiters: [UUID: CheckedContinuation<Result<Void, XRCError>, Never>] = [:]
     @ObservationIgnored private var waiterTimeouts: [UUID: Task<Void, Never>] = [:]
+    /// Calls waiting for a connection, and their timers (resource tests).
+    var waiterCount: Int { waiters.count + waiterTimeouts.count }
     @ObservationIgnored private var nearby: NearbySession?
     /// The open maintenance session, if any. Held weakly: a session released by its owner ends.
     @ObservationIgnored weak var maintenance: XRCMaintenanceSession?
@@ -967,6 +969,15 @@ public final class XRCRemote {
         backend.central.cancelConnection(id)
         connectionState = .noSelection
         resumeWaiters(.failure(.noSelection))
+    }
+
+    /// Released by its owner: its timers stop, its nearby-remotes stream ends, and a playback in progress
+    /// ends on XRCKit's side, so that no task keeps waiting for a remote that no longer exists.
+    isolated deinit {
+        cancelTimers()
+        for timer in waiterTimeouts.values { timer.cancel() }
+        endNearbySession()
+        haptics.connectionEnded()
     }
 
     // MARK: Nearby remotes
