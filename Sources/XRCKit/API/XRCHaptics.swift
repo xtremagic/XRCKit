@@ -406,9 +406,12 @@ public final class XRCHaptics {
 public struct XRCHapticCapabilities: Hashable, Sendable {
     /// Vibrations and vibration patterns (``XRCFeature/vibration``).
     public let vibrations: Bool
-    /// Effects of the haptic chip's library (``XRCFeature/hapticEffects``).
+    /// Effects of the haptic chip's library, and the silent waits between them (``XRCFeature/hapticEffects``):
+    /// firmware 2.1.x included.
     public let effects: Bool
-    /// Silent pauses in vibration patterns (``XRCFeature/vibrationPauses``). False on firmware 2.1.x.
+    /// Silent pauses between the steps of vibration patterns (``XRCFeature/vibrationPauses``). False on
+    /// firmware 2.1.x, whose lowest vibration level still vibrates. Waits between library effects don't
+    /// depend on it: see ``effects``.
     public let silentPauses: Bool
     /// The remote reports the end of each playback; otherwise XRCKit estimates it.
     public let reportsPlaybackEnd: Bool

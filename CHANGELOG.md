@@ -22,6 +22,8 @@ All notable changes to XRCKit are documented here. The format follows
 - `identify()` is composed by XRCKit: the remote's name on its screen and three pulses; it is a haptic
   playback, refused while another plays.
 - Screen texts wait for the end of a haptic playback as the remote reports it, not for a fixed duration.
+- The haptics documentation tells which pauses are silent on firmware 2.1.x: waits between library effects
+  are; pauses between vibration steps need `XRCFeature.vibrationPauses`.
 
 ### Added
 

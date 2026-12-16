@@ -89,7 +89,8 @@ pause, ``XRCHapticStep/pause(_:)``, is a real silence: only a remote with
 ``XRCFeature/vibrationPauses`` plays it. Firmware 2.1.x has none, because its lowest level still vibrates;
 there a pattern with a pause throws ``XRCError/unsupported(_:)`` rather than being played with a weak
 vibration in place of the silence. Separate steps by changes of strength instead, or use the chip's
-effects, whose waits are silent on every firmware:
+effects: their waits are played by the haptic chip's own sequencer, which drives nothing during a wait,
+so they are silent on every firmware, 2.1.x included:
 
 ```swift
 let knock = try XRCHapticPattern(effects: [
@@ -155,8 +156,8 @@ A remote using protocol 2.2 may itself refuse a command while it vibrates, with 
 ```swift
 let capabilities = remote.haptics.capabilities
 capabilities.vibrations          // vibrations and vibration patterns
-capabilities.effects             // the chip's library effects
-capabilities.silentPauses        // pauses in vibration patterns
+capabilities.effects             // the chip's library effects, with silent waits
+capabilities.silentPauses        // silent pauses between vibration steps
 capabilities.reportsPlaybackEnd  // ends reported, or estimated
 capabilities.finalPulse          // the weak pulse after vibration steps, if any
 ```
