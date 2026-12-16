@@ -93,6 +93,25 @@ public final class XRCVirtualRemote: Identifiable {
     public let screen = XRCVirtualScreen()
     /// The playbacks received, oldest first.
     public private(set) var playbacks: [XRCVirtualHapticPlayback] = []
+    /// Forgets what the remote recorded so far, so that a long session (a demo, a preview left running)
+    /// doesn't keep it in memory: the ended ``playbacks``, ``refusals``, ``droppedCommands``,
+    /// ``malformedWrites``, the screen's earlier contents (``XRCVirtualScreen/history``) and the commands
+    /// it received.
+    ///
+    /// Nothing about the remote's state changes: its connections and ``connectionCount``, power, range,
+    /// button, magnet, motion, the playback in progress (``currentPlayback``), the screen's current content
+    /// and an image received in part, the commands waiting while a vibration blocks the firmware, and the
+    /// sequence stored in its haptic driver. Records start again from empty.
+    public func clearHistory() {
+        playbacks = playbacks.filter { $0.end == nil }
+        refusals = []
+        droppedCommands = []
+        malformedWrites = []
+        hapticCommands = []
+        playedSequences = []
+        screen.clearHistory()
+    }
+
     /// The playback in progress.
     public var currentPlayback: XRCVirtualHapticPlayback? { playbacks.last { $0.end == nil } }
     /// Whether the motor runs. On firmware 2.1.x the firmware does nothing else meanwhile: taps are lost,

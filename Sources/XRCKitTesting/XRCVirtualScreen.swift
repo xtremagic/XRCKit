@@ -123,6 +123,16 @@ public final class XRCVirtualScreen {
         if history.count > 100 { history.removeFirst(history.count - 100) }
     }
 
+    /// Forgets the earlier contents and the recorded writes. The screen's state stays: its content (the
+    /// only entry left in ``history``), the image bytes received so far, the drawings waiting and the last
+    /// complete image.
+    func clearHistory() {
+        history = history.last.map { [$0] } ?? []
+        imageWrites = []
+        completedImages = []
+        textWrites = []
+    }
+
     /// Keeps the last 1000 writes: a long session with live updates doesn't grow without limit.
     private func record(_ data: Data, in list: inout [Data]) {
         list.append(data)

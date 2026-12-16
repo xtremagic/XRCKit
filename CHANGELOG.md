@@ -97,6 +97,9 @@ All notable changes to XRCKit are documented here. The format follows
   session at a time per remote, across every `XRCRemote` of the process; it reports the connection's
   packet length, sends nothing from a cancelled task, and documents what stays available, what is refused
   and what stops while it is open.
+- `XRCSimulator.clearHistory()` and `XRCVirtualRemote.clearHistory()`: forget what virtual remotes recorded
+  (playbacks that ended, refusals, screen history, commands received) without changing their state, for
+  simulations that run for hours.
 
 ### Removed
 

@@ -54,8 +54,15 @@ a difference instead of being mirrored.
 A virtual remote records what it receives so that tests can check it: ``XRCVirtualRemote/playbacks``,
 ``XRCVirtualScreen/history``, ``XRCVirtualRemote/refusals`` and the commands it was sent. These records
 grow with every command, by a few hundred bytes for a vibration or a screen write, and are freed with the
-simulator. Motion readings aren't recorded. An app that runs a simulation for hours, such as a demo, keeps
-that history in memory: start a new ``XRCSimulator`` when it no longer needs it.
+simulator. Motion readings aren't recorded. An app that runs a simulation for hours, such as a demo, can
+forget them with ``XRCSimulator/clearHistory()`` (every remote) or ``XRCVirtualRemote/clearHistory()`` (one
+remote). Only the records go: connections, inputs, the playback in progress, the screen's current content,
+an image received in part and the commands waiting stay as they were.
+
+```swift
+simulator.clearHistory()
+#expect(virtualRemote.screen.history == [virtualRemote.screen.content])   // if something was drawn
+```
 
 ### What a simulation doesn't tell you
 

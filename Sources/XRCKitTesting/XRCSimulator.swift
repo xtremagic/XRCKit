@@ -162,6 +162,14 @@ public final class XRCSimulator {
         for store in stores.values { store.selection = nil }
     }
 
+    /// Forgets the history of every virtual remote (``XRCVirtualRemote/clearHistory()``) and the
+    /// connection requests, writes and subscriptions the simulator logged. Nothing about the current state
+    /// changes: remotes, connections, subscriptions, selections, the clock and the work in progress stay.
+    public func clearHistory() {
+        for remote in remotes { remote.clearHistory() }
+        for central in liveCentrals { central.clearHistory() }
+    }
+
     // MARK: Time
 
     /// Lets the work already started run: delivered notifications, connection steps, engine tasks. It
@@ -551,6 +559,13 @@ package final class SimulatedCentral: XRCCentral {
     private func live(_ id: UUID) throws(XRCError) -> XRCVirtualRemote {
         guard connected.contains(id), let remote = world.remote(id) else { throw .notConnected }
         return remote
+    }
+
+    /// Forgets the logged requests; the connections and subscriptions themselves stay.
+    func clearHistory() {
+        connectRequests = []
+        writes = []
+        notificationRequests = []
     }
 
     package func notificationChanges(_ attribute: UUID, enabled: Bool) -> Int {
