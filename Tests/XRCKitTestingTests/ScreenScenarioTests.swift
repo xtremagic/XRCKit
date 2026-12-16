@@ -132,7 +132,7 @@ struct ScreenScenarioTests {
 
     @Test("The first 2.1 build has no image characteristic: images are unsupported")
     func missingCapability() async throws {
-        let (_, virtual, remote) = try await connectedRemote(firmware: .v2_1)
+        let (_, virtual, remote) = try await connectedRemote(firmware: .v2_1_firstBuild)
         #expect(!remote.screen.supportsImages)
         #expect(remote.screen.supportsText)
         await #expect(throws: XRCError.unsupported(.screenImage)) { try await remote.screen.show(Self.pattern) }

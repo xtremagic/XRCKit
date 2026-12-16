@@ -86,8 +86,8 @@ All notable changes to XRCKit are documented here. The format follows
 - **XRCKitTesting**, a second product that depends on XRCKit: `XRCSimulator` (virtual Bluetooth
   environment, Bluetooth availability, simulated system picker, manual or real-time timing,
   `settle()`, `advance(by:)`, `run(_:)`), `XRCVirtualRemote` (button, magnet, taps, double taps, motion,
-  range, power, restart, faults; its screen, playbacks and refusals), `XRCVirtualFirmware` (2.1.2, 2.1,
-  experimental 2.2, unrecognized), `XRCVirtualClock`, `XRCVirtualScreen`, `XRCVirtualHapticPlayback`,
+  range, power, restart, faults; its screen, playbacks and refusals), `XRCVirtualFirmware` (2.1.2, other
+  2.1.x builds, the first 2.1 build, experimental 2.2, unrecognized), `XRCVirtualClock`, `XRCVirtualScreen`, `XRCVirtualHapticPlayback`,
   `XRCVirtualRefusal` and `XRCMotionScenario`. A DocC catalog with a quick start and fifteen examples.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API). Its
   Haptic Sequence writes are checked like the public API's, and it plays only a sequence it wrote. One

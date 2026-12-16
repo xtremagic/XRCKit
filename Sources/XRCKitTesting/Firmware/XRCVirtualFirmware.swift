@@ -27,11 +27,12 @@ public struct XRCVirtualFirmware: Hashable, Sendable, CustomStringConvertible {
     /// Firmware 2.1.2, the version on XRC remotes today, as read in its source.
     public static let v2_1_2 = XRCVirtualFirmware(.legacy(version: "2.1.2"))
 
-    /// The first 2.1 build: no screen images, no version reported.
-    public static let v2_1 = XRCVirtualFirmware(.legacy(version: nil))
+    /// The first 2.1 build, released before 2.1.1: it reports no version and has no screen images.
+    public static let v2_1_firstBuild = XRCVirtualFirmware(.legacy(version: nil))
 
-    /// A 2.1.x build that reports `version` (2.1.1-dev and later behave like 2.1.2).
-    public static func v2_1(version: String) -> XRCVirtualFirmware {
+    /// A later 2.1.x build that reports `version`, such as `"2.1.1-dev"`: it behaves like ``v2_1_2``. Use it
+    /// to test how an app handles a version XRCKit wasn't checked against.
+    public static func v2_1_x(version: String) -> XRCVirtualFirmware {
         XRCVirtualFirmware(.legacy(version: version))
     }
 

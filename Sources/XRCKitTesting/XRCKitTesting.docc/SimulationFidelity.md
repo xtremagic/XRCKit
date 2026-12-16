@@ -12,7 +12,9 @@ a difference instead of being mirrored.
 ### Firmware profiles
 
 - term ``XRCVirtualFirmware/v2_1_2``: The released firmware. Its behaviors come from its source code.
-- term ``XRCVirtualFirmware/v2_1``: The earlier firmware: no version, no screen images.
+- term ``XRCVirtualFirmware/v2_1_x(version:)``: Another 2.1.x build reporting its version: the same
+  behaviors as 2.1.2, with a version XRCKit wasn't checked against.
+- term ``XRCVirtualFirmware/v2_1_firstBuild``: The first 2.1 build: no version, no screen images.
 - term ``XRCVirtualFirmware/experimental2_2(version:features:)``: The draft 2.2 protocol. No 2.2 firmware
   exists yet: this profile is never a validation of any hardware.
 - term ``XRCVirtualFirmware/unrecognized``: A remote whose protocol XRCKit doesn't know.

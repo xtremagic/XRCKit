@@ -31,6 +31,19 @@ struct ConnectionScenarioTests {
         #expect(virtual.playbacks.isEmpty)
     }
 
+    @Test("The 2.1 profiles: another 2.1.x build reports its version; the first build reports none")
+    func legacyProfiles() async throws {
+        let (_, _, later) = try await connectedRemote(firmware: .v2_1_x(version: "2.1.1-dev"))
+        #expect(later.device?.firmwareVersion == "2.1.1-dev")
+        #expect(later.device?.support == .assumedCompatible)
+        #expect(later.screen.supportsImages)
+        let (_, _, first) = try await connectedRemote(firmware: .v2_1_firstBuild)
+        #expect(first.device?.firmwareVersion == nil)
+        #expect(first.device?.support == .assumedCompatible)
+        #expect(!first.screen.supportsImages)
+        #expect(first.screen.supportsText)
+    }
+
     @Test("Nearby remotes are listed, strongest first, and leave the list when out of reach")
     func nearby() async throws {
         let simulator = XRCSimulator()
