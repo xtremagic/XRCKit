@@ -49,6 +49,14 @@ a difference instead of being mirrored.
 - ``XRCVirtualRemote/Faults``: refusals, delays and losses, including the two ways an empty write could
   fail on a real iPhone (refused, or never answered), which no hardware test has settled yet.
 
+### What a simulation keeps
+
+A virtual remote records what it receives so that tests can check it: ``XRCVirtualRemote/playbacks``,
+``XRCVirtualScreen/history``, ``XRCVirtualRemote/refusals`` and the commands it was sent. These records
+grow with every command, by a few hundred bytes for a vibration or a screen write, and are freed with the
+simulator. Motion readings aren't recorded. An app that runs a simulation for hours, such as a demo, keeps
+that history in memory: start a new ``XRCSimulator`` when it no longer needs it.
+
 ### What a simulation doesn't tell you
 
 - How a vibration feels, how bright the screen is, how the remote's font draws a text.
