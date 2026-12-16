@@ -13,12 +13,6 @@ struct MotionScreen: View {
     var body: some View {
         NavigationStack {
             List {
-                if monitor.isSimulated {
-                    Section {
-                        Label("Simulated readings made up by XRCDemo, not from a remote.", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                }
                 sensorsSection
                 orientationSection
                 chartSection(title: "Accelerometer", unit: "g", format: "%+.3f", points: monitor.accelerations,

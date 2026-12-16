@@ -70,15 +70,14 @@ final class DemoModel {
     @ObservationIgnored private var loggedPlayback: UUID?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
 
-    init(remote: XRCRemote = XRCRemote(), log: EventLog = EventLog()) {
+    /// Whether ``remote`` is a physical remote or a virtual one.
+    let mode: RemoteMode
+
+    init(remote: XRCRemote = XRCRemote(), mode: RemoteMode = .physical, log: EventLog = EventLog()) {
         self.remote = remote
+        self.mode = mode
         self.log = log
-        #if DEBUG
-        let simulatesMotion = ProcessInfo.processInfo.arguments.contains("-XRCDemoSimulatedMotion")
-        #else
-        let simulatesMotion = false
-        #endif
-        self.motion = MotionMonitor(remote: remote, log: log, isSimulated: simulatesMotion)
+        self.motion = MotionMonitor(remote: remote, log: log)
         // Creating the remote doesn't use Bluetooth: nothing is connected until the user asks.
         observed = ObservedState(remote)
         if let selection = remote.selection {
@@ -89,6 +88,15 @@ final class DemoModel {
         trackState()
         trackPlayback()
         startEvents()
+    }
+
+    /// Ends what this model started before it is replaced: the event stream, the sensors, the connection.
+    func close() {
+        eventsTask?.cancel()
+        eventsTask = nil
+        motion.isAccelerometerOn = false
+        motion.isGyroscopeOn = false
+        if remote.connectionState.isActive { remote.disconnect() }
     }
 
     /// One stream at a time, in the chosen tap mode. maximumAge nil: this test app shows every event,

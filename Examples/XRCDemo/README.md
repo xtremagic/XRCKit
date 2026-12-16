@@ -2,14 +2,16 @@
 
 XRCDemo is the example app of XRCKit. It shows how an app chooses an XRC remote, connects to it, follows its
 button, magnet and taps, plays haptics (vibrations, predefined and custom patterns, library effects), sends
-`identify()`, screen texts and images, and follows the remote's motion. It uses XRCKit's public API only, from this repository's package.
+`identify()`, screen texts and images, and follows the remote's motion. It uses XRCKit's public API only, from this repository's package,
+and XRCKitTesting for its Virtual Remote mode.
 
 ## Open and run
 
 1. Open `Examples/XRCDemo/XRCDemo.xcodeproj` in Xcode 26 or later. Xcode resolves XRCKit from the
    repository's root (`../..`); there is no other dependency.
-2. In the Simulator, choose the **XRCDemo** scheme and run. The Simulator has no Bluetooth: the app runs, and
-   choosing a remote reports that Bluetooth is unavailable.
+2. In the Simulator, choose the **XRCDemo** scheme and run. The Simulator has no Bluetooth: in the Remote
+   tab, choose **Virtual** to use a virtual remote (see below). In Physical mode, choosing a remote reports
+   that Bluetooth is unavailable.
 3. On an iPhone or iPad (iOS 18 or later), create `Config/Signing.local.xcconfig` (Git ignores it):
 
    ```
@@ -26,6 +28,26 @@ Tests (Swift Testing, the app's own model): **Product > Test**, or
 xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
   -destination 'platform=iOS Simulator,name=iPhone 17e' -parallel-testing-enabled NO
 ```
+
+## Physical and virtual remotes
+
+The Remote tab's **Mode** switches between a **Physical** remote, over Bluetooth, and a **Virtual** one,
+simulated by XRCKitTesting. The mode is remembered. Switching disconnects the current remote and starts
+again from a new `XRCRemote`; in virtual mode no Bluetooth object is created, so no permission is asked.
+
+In virtual mode every tab shows a purple **Virtual** button: it opens the Virtual Remote panel (a sheet on
+iPhone, a side panel on iPad), and reminds you which mode is active. The panel shows the remote, its
+128 × 64 screen and its vibrations, and acts on it:
+
+- the button (press and hold the drawn button, or Hold Button), the magnet, Tap, Double Tap, 3 Taps;
+- the orientation: six positions, pitch and roll, Shake;
+- Bluetooth (On, Off, Not Allowed), In Range, Turned On, Restart Remote.
+
+The virtual remote behaves as firmware 2.1.2: a double tap is reported as a tap then a double tap, input
+states are unknown until they change, nothing is reported while the motor runs. Its screen shows images
+pixel for pixel; texts are an approximation, marked with ≈. A vibration is shown as its steps and length,
+not as what it feels like. Everything else in the app (the tabs, the log) is XRCKit's real behavior. A
+virtual remote proves nothing about a real one.
 
 ## What it shows
 
@@ -74,9 +96,6 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
   starts and unsubscribes after the last. Positions and Still/Moving changes go to the log; readings don't.
   The orientation is a tilt relative to gravity: the remote has no compass, so the drawing never shows a
   heading.
-- **Simulated motion, clearly marked.** In Debug builds only, the launch argument `-XRCDemoSimulatedMotion`
-  makes the Motion tab show readings made up by XRCDemo, under a banner saying so, to show the tab without
-  a remote. They never reach XRCKit and are never presented as a remote's readings.
 - **No background mode.** While XRCDemo is suspended (in the background, iPhone locked), it receives nothing.
   If the system holds the remote's notifications and delivers them when the app resumes, their reception
   time is the time of that delivery, not of the press. See XRCKit's *Events and timing*.
@@ -86,12 +105,14 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | Path | Content |
 | --- | --- |
 | `XRCDemo/XRCDemoApp.swift` | Entry point |
+| `XRCDemo/Model/DemoSession.swift` | The mode (physical or virtual), remembered, and the model of that mode |
 | `XRCDemo/Model/DemoModel.swift` | The `XRCRemote`, the event stream, the commands and what the log records |
 | `XRCDemo/Model/EventLog.swift` | Bounded log and its text export |
 | `XRCDemo/Model/Presentation.swift` | Titles, symbols and colours for XRCKit's values |
 | `XRCDemo/Views/` | One file per tab, plus shared components |
 | `Config/` | `XRCDemo.xcconfig` (shared settings), `Info.plist` (AccessorySetupKit keys) |
-| `XRCDemo/Model/MotionMonitor.swift` | The Motion tab: switches, streams, chart history, Debug simulation |
+| `XRCDemo/Model/MotionMonitor.swift` | The Motion tab: switches, streams, chart history |
+| `XRCDemo/Views/VirtualRemotePanel.swift` | The Virtual Remote panel and the virtual remote's drawing |
 | `XRCDemo/Model/HapticEditor.swift` | The pattern editor's steps and timelines |
 | `XRCDemo/Model/ScreenImageEditor.swift`, `ScreenImageExamples.swift` | The Image part: picture, settings, preparation away from the main actor, built-in examples |
 | `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text and image editors, the pattern editor and the motion switches |

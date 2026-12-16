@@ -4,6 +4,7 @@ import XRCKit
 struct RemoteScreen: View {
     @Bindable var model: DemoModel
     @State private var isConfirmingForget = false
+    @Environment(DemoSession.self) private var session: DemoSession?
 
     private var remote: XRCRemote { model.remote }
 
@@ -12,6 +13,9 @@ struct RemoteScreen: View {
             List {
                 Section {
                     header
+                }
+                if let session {
+                    modeSection(session)
                 }
                 connectionSection
                 if remote.selection != nil {
@@ -34,10 +38,13 @@ struct RemoteScreen: View {
 
     private var header: some View {
         VStack(spacing: 12) {
-            Image(systemName: "button.programmable")
+            Image(systemName: model.mode == .virtual ? "cube.transparent" : "button.programmable")
                 .font(.system(size: 44, weight: .light))
                 .foregroundStyle(.tint)
                 .accessibilityHidden(true)
+            if model.mode == .virtual {
+                StatusBadge(title: "Virtual Remote", symbol: "cube.transparent", tint: .purple)
+            }
             Text(remote.selection?.name ?? "No Remote")
                 .font(.title2.weight(.semibold))
             if remote.selection != nil {
@@ -56,6 +63,34 @@ struct RemoteScreen: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    // MARK: Mode
+
+    private func modeSection(_ session: DemoSession) -> some View {
+        Section {
+            Picker("Remote", selection: Binding(get: { session.mode }, set: { session.switchMode(to: $0) })) {
+                ForEach(RemoteMode.allCases) { mode in
+                    Label(mode.shortTitle, systemImage: mode.symbol).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if model.mode == .virtual {
+                Button("Open Virtual Remote", systemImage: "slider.horizontal.3") {
+                    session.isShowingVirtualControls = true
+                }
+            }
+        } header: {
+            Text("Mode")
+        } footer: {
+            switch model.mode {
+            case .physical:
+                Text("An XRC remote, over Bluetooth.")
+            case .virtual:
+                Text("A remote simulated by XRCKitTesting with firmware 2.1.2's behavior: no Bluetooth, no permission, works in the Simulator. It runs XRCKit's real code, but proves nothing about real hardware.")
+            }
+        }
+    }
+
     // MARK: Connection
 
     private var connectionSection: some View {
@@ -63,7 +98,7 @@ struct RemoteScreen: View {
             LabeledContent {
                 Text(remote.availability.title).foregroundStyle(remote.availability.tint)
             } label: {
-                Label("Bluetooth", systemImage: remote.availability.symbol)
+                Label(model.mode == .virtual ? "Simulated Bluetooth" : "Bluetooth", systemImage: remote.availability.symbol)
             }
 
             if remote.selection == nil {
@@ -109,8 +144,12 @@ struct RemoteScreen: View {
     private var connectionFooter: some View {
         if remote.selection == nil, let error = model.commandError {
             Text(error).foregroundStyle(.red)
+        } else if model.mode == .virtual, let explanation = remote.availability.virtualExplanation {
+            Text(explanation)
         } else if let explanation = remote.availability.explanation {
             Text(explanation)
+        } else if remote.selection == nil, model.mode == .virtual {
+            Text("The virtual remote stands in for the system's picker: choosing selects it at once.")
         } else if remote.selection == nil {
             Text("The system shows the XRC remotes nearby. Turn your remote on, then choose it.")
         } else if remote.connectionState == .waitingForRemote {

@@ -25,6 +25,15 @@ extension XRCAvailability {
         }
     }
 
+    /// In virtual mode: the simulator's Bluetooth, set in the Virtual Remote panel.
+    var virtualExplanation: String? {
+        switch self {
+        case .notStarted: "The virtual remote is used only when you choose or connect it."
+        case .poweredOn: nil
+        default: "Simulated: change it in the Virtual Remote panel."
+        }
+    }
+
     var symbol: String {
         switch self {
         case .poweredOn: "checkmark.circle.fill"

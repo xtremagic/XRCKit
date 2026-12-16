@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A1B2C3D40000000000000015 /* XRCKit in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40000000000000014 /* XRCKit */; };
+		A1B2C3D40000000000000022 /* XRCKitTesting in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D40000000000000021 /* XRCKitTesting */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,6 +47,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D40000000000000015 /* XRCKit in Frameworks */,
+				A1B2C3D40000000000000022 /* XRCKitTesting in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -108,6 +110,7 @@
 			name = XRCDemo;
 			packageProductDependencies = (
 				A1B2C3D40000000000000014 /* XRCKit */,
+				A1B2C3D40000000000000021 /* XRCKitTesting */,
 			);
 			productName = XRCDemo;
 			productReference = A1B2C3D40000000000000009 /* XRCDemo.app */;
@@ -427,6 +430,10 @@
 		A1B2C3D40000000000000014 /* XRCKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = XRCKit;
+		};
+		A1B2C3D40000000000000021 /* XRCKitTesting */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XRCKitTesting;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

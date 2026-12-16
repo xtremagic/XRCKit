@@ -28,16 +28,23 @@ extension View {
 }
 
 /// The Log button of every tab's navigation bar: the log opens in a sheet, so that the tab bar keeps five
-/// tabs on iPhone.
+/// tabs on iPhone. In virtual mode, every tab also shows the Virtual Remote button, which opens its panel:
+/// the mode is always visible.
 struct LogButton: ViewModifier {
     let model: DemoModel
     @State private var isShowingLog = false
+    @Environment(DemoSession.self) private var session: DemoSession?
 
     func body(content: Content) -> some View {
         content
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Log", systemImage: "list.bullet.rectangle") { isShowingLog = true }
+                }
+                if model.mode == .virtual, let session {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        VirtualRemoteButton { session.isShowingVirtualControls.toggle() }
+                    }
                 }
             }
             .sheet(isPresented: $isShowingLog) {
