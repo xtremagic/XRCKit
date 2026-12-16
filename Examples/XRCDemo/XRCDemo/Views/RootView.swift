@@ -16,7 +16,7 @@ struct RootView: View {
                 HapticsScreen(model: model)
             }
             Tab("Screen", systemImage: "text.rectangle") {
-                ScreenTextScreen(model: model)
+                ScreenTab(model: model)
             }
             Tab("Motion", systemImage: "gyroscope") {
                 MotionScreen(monitor: model.motion, model: model)

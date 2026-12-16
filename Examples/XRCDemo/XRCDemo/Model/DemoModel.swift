@@ -13,6 +13,8 @@ final class DemoModel {
     let motion: MotionMonitor
     /// The Haptics tab's pattern editor.
     let hapticEditor = HapticEditor()
+    /// The Screen tab's image and its settings.
+    let screenImageEditor = ScreenImageEditor()
 
     /// Events received per kind, since launch or the last reset.
     private(set) var counts: [XRCEvent.Kind: Int] = [:]
@@ -51,8 +53,8 @@ final class DemoModel {
             Task { await showDraft() }
         }
     }
-    /// The last text XRCDemo asked the remote to show.
-    private(set) var requestedScreenText: XRCScreenText?
+    /// The last text or image XRCDemo asked the remote to show.
+    private(set) var requestedScreenContent: XRCScreenContent?
 
     var vibrationStrength: XRCVibration.Strength = .medium
     /// Milliseconds, a multiple of 20.
@@ -233,7 +235,30 @@ final class DemoModel {
 
     /// Connected to a remote with a screen.
     var canShowText: Bool {
-        remote.connectionState == .connected && remote.device?.capabilities.supports(.screenText) == true
+        remote.connectionState == .connected && remote.screen.supportsText
+    }
+
+    /// Connected to a remote whose screen shows images.
+    var canShowImage: Bool {
+        remote.connectionState == .connected && remote.screen.supportsImages
+    }
+
+    /// Sends the edited image, on request only: changing a setting never sends anything.
+    func sendImage() async {
+        guard screenImageEditor.isReadyToSend, let image = screenImageEditor.image else { return }
+        commandError = nil
+        requestedScreenContent = .image(image)
+        let started = ContinuousClock.now
+        let summary = [screenImageEditor.title, image.logDescription]
+        do throws(XRCError) {
+            try await remote.screen.show(image)
+            let elapsed = (ContinuousClock.now - started).milliseconds
+            log.append(.command, "Image accepted", details: summary + ["all 1024 bytes acknowledged after \(elapsed) ms"])
+        } catch .superseded {
+            log.append(.command, "Image superseded", details: summary + ["a newer request replaced it before it was sent"])
+        } catch {
+            fail("Image failed", error, details: summary)
+        }
     }
 
     func showDraft() async {
@@ -248,11 +273,11 @@ final class DemoModel {
     /// One path for every text, so that the log tells how each request ended.
     private func show(_ text: XRCScreenText) async {
         commandError = nil
-        requestedScreenText = text
+        requestedScreenContent = .text(text)
         let started = ContinuousClock.now
         let summary = [text.logDescription, "\(text.byteCount) bytes"]
         do throws(XRCError) {
-            try await remote.showText(text)
+            try await remote.screen.show(text)
             let elapsed = (ContinuousClock.now - started).milliseconds
             log.append(.command, text.isBlank ? "Screen cleared" : "Text accepted",
                        details: summary + ["accepted after \(elapsed) ms"])

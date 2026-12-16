@@ -85,9 +85,20 @@ struct ScreenDraftTests {
         let model = DemoModel()
         model.screenDraft = "7♦"
         await model.showDraft()
-        #expect(model.requestedScreenText?.description == "7♦")
+        #expect(model.requestedScreenContent == .text(try! XRCScreenText("7♦")))
         #expect(model.log.entries.last?.title == "Text failed")
         #expect(model.log.entries.last?.details.first == "\u{201C}7♦\u{201D}")
+        #expect(model.commandError != nil)
+    }
+
+    @Test func imageWithoutARemoteIsLoggedAsFailed() async throws {
+        let model = DemoModel()
+        await model.screenImageEditor.waitForPreparation()
+        let image = try #require(model.screenImageEditor.image)
+        await model.sendImage()
+        #expect(model.requestedScreenContent == .image(image))
+        #expect(model.log.entries.last?.title == "Image failed")
+        #expect(model.log.entries.last?.details.first == "Playing Card")
         #expect(model.commandError != nil)
     }
 }

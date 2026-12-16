@@ -167,6 +167,22 @@ extension XRCScreenText {
     }
 }
 
+extension XRCScreenImage {
+    var logDescription: String {
+        isBlank ? "blank image" : "image, \(litPixelCount) of \(XRCScreenImage.pixelCount) pixels lit"
+    }
+}
+
+extension XRCScreenContent {
+    var logDescription: String {
+        switch self {
+        case .text(let text): "Text \(text.logDescription)"
+        case .image(let image): image.logDescription.prefix(1).uppercased() + image.logDescription.dropFirst()
+        @unknown default: "Unknown content"
+        }
+    }
+}
+
 extension XRCVibration.Strength {
     var title: String {
         switch self {

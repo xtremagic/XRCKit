@@ -1,25 +1,17 @@
 import SwiftUI
 import XRCKit
 
-/// Texts and card suits on the remote's screen, with what XRCKit can and can't tell about them.
-struct ScreenTextScreen: View {
+/// Texts and card suits for the remote's screen: the Text part of the Screen tab.
+struct ScreenTextSections: View {
     @Bindable var model: DemoModel
-    @State private var isEditing = false
+    @Binding var isEditing: Bool
 
     private var remote: XRCRemote { model.remote }
 
     var body: some View {
-        NavigationStack {
-            List {
-                editorSection
-                previewSection
-                sendSection
-                statusSection
-            }
-            .navigationTitle("Screen")
-            .logButton(model: model)
-            .scrollDismissesKeyboard(.interactively)
-        }
+        editorSection
+        previewSection
+        sendSection
     }
 
     // MARK: Editor
@@ -49,6 +41,8 @@ struct ScreenTextScreen: View {
                     .frame(maxWidth: .infinity, minHeight: 36)
             }
             .buttonStyle(.bordered)
+            // Five buttons share the row: larger symbols would be cut.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
 
             LabeledContent("Size") {
                 Text(byteCountText)
@@ -126,29 +120,15 @@ struct ScreenTextScreen: View {
             } else if let error = model.commandError {
                 Text(error).foregroundStyle(.red)
             } else {
-                Text("With Live Updates, every change is sent. XRCKit writes texts at least 200 ms apart (a safety margin: the remote reports neither drawn nor dropped texts) and waits for the end of a vibration; a text replaced by a newer one before it was sent is logged as superseded.")
+                Text("With Live Updates, every change is sent. XRCKit writes to the screen at least 200 ms apart (a safety margin: the remote reports neither drawn nor dropped texts) and waits for the end of a vibration; a text replaced by a newer one before it was sent is logged as superseded.")
             }
         }
     }
 
     private var unavailableReason: String? {
         guard remote.connectionState == .connected else { return "Connect the remote in the Remote tab to use its screen." }
-        guard remote.device?.capabilities.supports(.screenText) == true else { return "This remote has no screen." }
+        guard remote.screen.supportsText else { return "This remote has no screen." }
         return nil
-    }
-
-    // MARK: Status
-
-    private var statusSection: some View {
-        Section {
-            ValueRow(title: "Requested", value: model.requestedScreenText?.logDescription ?? "Nothing yet")
-            ValueRow(title: "Accepted by the remote", value: remote.lastScreenText?.logDescription ?? "Nothing on this connection")
-            ValueRow(title: "Actual screen", value: "Not reported")
-        } header: {
-            Text("Status")
-        } footer: {
-            Text("The remote confirms it received a text, not what its screen shows: it draws nothing while it vibrates, and the text appears afterwards.")
-        }
     }
 }
 
@@ -175,5 +155,5 @@ private struct ScreenPreview: View {
 }
 
 #Preview {
-    ScreenTextScreen(model: DemoModel())
+    List { ScreenTextSections(model: DemoModel(), isEditing: .constant(false)) }
 }
