@@ -5,6 +5,8 @@ import XRCKit
 /// The remote's accelerometer and gyroscope, the tilt XRCKit computes from them, and what they can't tell.
 struct MotionScreen: View {
     @Bindable var monitor: MotionMonitor
+    /// For the log.
+    let model: DemoModel
 
     private var remote: XRCRemote { monitor.remote }
 
@@ -28,6 +30,7 @@ struct MotionScreen: View {
                 axesSection
             }
             .navigationTitle("Motion")
+            .logButton(model: model)
         }
     }
 
@@ -317,5 +320,5 @@ extension XRCSensorState {
 
 #Preview {
     let model = DemoModel()
-    return MotionScreen(monitor: model.motion)
+    return MotionScreen(monitor: model.motion, model: model)
 }

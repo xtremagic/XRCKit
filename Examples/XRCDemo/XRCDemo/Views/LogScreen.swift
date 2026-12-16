@@ -2,6 +2,8 @@ import SwiftUI
 
 struct LogScreen: View {
     let model: DemoModel
+    var isSheet = false
+    @Environment(\.dismiss) private var dismiss
     @State private var isConfirmingClear = false
     @State private var didCopy = false
 
@@ -27,7 +29,12 @@ struct LogScreen: View {
             }
             .navigationTitle("Log")
             .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
+                if isSheet {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+                ToolbarItemGroup(placement: .secondaryAction) {
                     Button(didCopy ? "Copied" : "Copy", systemImage: didCopy ? "checkmark" : "doc.on.doc") {
                         UIPasteboard.general.string = log.text(header: model.reportHeader())
                         didCopy = true

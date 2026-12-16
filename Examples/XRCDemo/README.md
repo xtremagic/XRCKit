@@ -1,8 +1,8 @@
 # XRCDemo
 
 XRCDemo is the example app of XRCKit. It shows how an app chooses an XRC remote, connects to it, follows its
-button, magnet and taps, sends XRCKit's commands (a vibration, `identify()`, screen texts) and follows the
-remote's motion. It uses XRCKit's public API only, from this repository's package.
+button, magnet and taps, plays haptics (vibrations, predefined and custom patterns, library effects), sends
+`identify()` and screen texts, and follows the remote's motion. It uses XRCKit's public API only, from this repository's package.
 
 ## Open and run
 
@@ -31,11 +31,12 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 
 | Tab | Content | XRCKit API |
 | --- | --- | --- |
-| Remote | Bluetooth state, Choose Remote…, Connect, Disconnect, Forget, firmware version and support, capabilities, vibration, Identify Remote | `availability`, `select()`, `start()`, `disconnect()`, `forget()`, `connectionState`, `selection`, `device`, `lastDisconnection`, `vibrate(_:)`, `identify()`, `isVibrating` |
+| Remote | Bluetooth state, Choose Remote…, Connect, Disconnect, Forget, firmware version and support, capabilities, Identify Remote | `availability`, `select()`, `start()`, `disconnect()`, `forget()`, `connectionState`, `selection`, `device`, `lastDisconnection`, `identify()`, `isVibrating` |
 | Live Events | The button (pressed, released or unknown), the magnet, taps and double taps, a counter per event; the tap mode (Exclusive or Immediate) | `isButtonPressed`, `isMagnetDetected`, `events(maximumAge:taps:)`, `XRCTapMode` |
+| Haptics | Playback state and how the last one ended; a vibration (strength, duration); the 15 predefined patterns with their timeline and length, marked when the remote can't play them; a pattern editor (vibration steps or library effects: add, delete, reorder, slots or steps used, timeline, XRCKit's reasons for a refusal); the effect library by family, searchable; the remote's haptic capabilities | `haptics`, `play(_:)`, `current`, `lastPlayback`, `capabilities`, `supports(_:)`, `version(of:)`, `expectedDuration(of:)`, `XRCHapticPattern`, `XRCHapticStep`, `XRCHapticEffectStep`, `XRCHapticEffect`, `XRCVibration` |
 | Screen | A text with card suits and line breaks, its size, an approximate preview, Convert to ASCII, Show on Remote, Clear Screen, Live Updates; what was requested, what the remote accepted, and that the actual screen isn't reported | `XRCScreenText`, `XRCScreenText(converting:)`, `XRCCardSuit`, `showText(_:)`, `clearScreen()`, `lastScreenText`, `XRCError.superseded` |
 | Motion | Accelerometer and gyroscope switches with their state and rate, the tilt drawn in 3D (no heading), position and Still/Moving, pitch and roll, X/Y/Z charts of the last 6 s, the axes | `motion`, `accelerations()`, `rotationRates()`, `orientationChanges()`, `XRCOrientation`, `XRCSensorState`, `accelerometerRate`, `gyroscopeRate` |
-| Log | Events and state changes, newest first; copy, share, clear; the last 500 entries | `XRCEvent.receivedAt`, `occurredAt`, `sequence` |
+| Log (button at the top left of every tab) | Events, commands, haptic playbacks and how they ended, state changes, newest first; copy, share, clear; the last 500 entries | `XRCEvent.receivedAt`, `occurredAt`, `sequence`, `XRCHapticPlayback.end` |
 
 - **Selection** uses AccessorySetupKit (`NSAccessorySetupKitSupports` and `NSAccessorySetupBluetoothServices`
   in `Config/Info.plist`): the system shows its accessory picker and the app needs no Bluetooth permission.
@@ -57,6 +58,12 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
   can't draw is refused with XRCKit's explanation, never altered. With Live Updates, texts typed faster
   than XRCKit sends them are logged as superseded. The text field doesn't replace quotes and dashes with
   typographic ones; Convert to ASCII, off by default, removes accents explicitly.
+- **Haptics as they are.** One playback at a time: a command during another is refused (`busy`) and shown,
+  never queued. A pattern the remote can't play, such as vibration steps with a pause on firmware 2.1.x, is
+  marked and refused, never approximated. Timelines draw nominal lengths and drive amplitudes on one time
+  scale; effects whose length isn't documented are dashed, and lengths are never presented as measured.
+  The log says how each playback ended: reported by the remote, estimated, not reported in time, or
+  connection ended.
 - **Motion on demand.** A sensor is on only while its switch is on: XRCKit subscribes when the first stream
   starts and unsubscribes after the last. Positions and Still/Moving changes go to the log; readings don't.
   The orientation is a tilt relative to gravity: the remote has no compass, so the drawing never shows a
@@ -79,4 +86,5 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | `XRCDemo/Views/` | One file per tab, plus shared components |
 | `Config/` | `XRCDemo.xcconfig` (shared settings), `Info.plist` (AccessorySetupKit keys) |
 | `XRCDemo/Model/MotionMonitor.swift` | The Motion tab: switches, streams, chart history, Debug simulation |
-| `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text editor and the motion switches |
+| `XRCDemo/Model/HapticEditor.swift` | The pattern editor's steps and timelines |
+| `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text editor, the pattern editor and the motion switches |

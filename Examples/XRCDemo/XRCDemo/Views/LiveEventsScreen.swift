@@ -48,6 +48,7 @@ struct LiveEventsScreen: View {
                 .frame(maxWidth: .infinity)
             }
             .navigationTitle("Live Events")
+            .logButton(model: model)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Reset Counters", systemImage: "arrow.counterclockwise") { model.resetCounters() }

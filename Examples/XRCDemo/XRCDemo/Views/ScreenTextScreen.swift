@@ -17,6 +17,7 @@ struct ScreenTextScreen: View {
                 statusSection
             }
             .navigationTitle("Screen")
+            .logButton(model: model)
             .scrollDismissesKeyboard(.interactively)
         }
     }

@@ -4,7 +4,7 @@ import Observation
 /// One line of the event log.
 struct LogEntry: Identifiable, Hashable, Sendable {
     enum Category: Hashable, Sendable {
-        case event, connection, bluetooth, device, command, motion, failure, app
+        case event, connection, bluetooth, device, command, haptics, motion, failure, app
     }
 
     let id: Int

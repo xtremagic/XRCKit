@@ -99,6 +99,7 @@ extension XRCFeature {
         case .tap: "Tap"
         case .doubleTap: "Double tap"
         case .vibration: "Vibration"
+        case .vibrationPauses: "Vibration pauses"
         case .hapticEffects: "Haptic effects"
         case .screenText: "Screen text"
         case .screenImage: "Screen image"
@@ -176,6 +177,91 @@ extension XRCVibration.Strength {
     }
 }
 
+extension XRCHapticPlayback.End {
+    var title: String {
+        switch self {
+        case .reported: "End reported by the remote"
+        case .estimated: "End estimated by XRCKit"
+        case .notReported: "End not reported in time"
+        case .connectionEnded: "Connection ended first"
+        @unknown default: description.capitalized
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .reported:
+            "The remote said the playback was over."
+        case .estimated:
+            "This remote doesn't report ends: XRCKit assumed it after the expected duration."
+        case .notReported:
+            "No end report came before XRCKit's time limit. The remote may still have been vibrating: the limit is on the iPhone's side, never a proof that the motor stopped."
+        case .connectionEnded:
+            "The connection ended during the playback. The remote may have finished it on its own; it isn't replayed."
+        @unknown default:
+            description
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .reported: "checkmark.circle"
+        case .estimated: "clock"
+        case .notReported: "exclamationmark.triangle"
+        default: "link.badge.plus"
+        }
+    }
+}
+
+extension XRCHapticPlayback.Version {
+    var title: String {
+        switch self {
+        case .vibrationSteps: "vibration steps"
+        case .effects: "library effects"
+        @unknown default: description
+        }
+    }
+}
+
+extension XRCHapticDuration {
+    /// "240 ms" for a nominal duration, "at least 120 ms" otherwise; never "measured".
+    var title: String {
+        switch self {
+        case .nominal(let duration): "\(duration.milliseconds) ms"
+        case .atLeast(let duration): duration == .zero ? "unknown length" : "at least \(duration.milliseconds) ms"
+        @unknown default: description
+        }
+    }
+}
+
+extension XRCHapticEffect.Category {
+    var title: String {
+        switch self {
+        case .clicks: "Clicks"
+        case .buzzes: "Buzzes and Alerts"
+        case .pulses: "Pulses"
+        case .transitions: "Transitions"
+        case .ramps: "Ramps"
+        case .hums: "Hums"
+        @unknown default: description.capitalized
+        }
+    }
+}
+
+extension XRCError {
+    /// The error, with what it means for haptics.
+    var hapticExplanation: String {
+        switch self {
+        case .busy:
+            "\(description) A playback is in progress, or a maintenance session is open. XRCKit queues nothing: try again once it ends."
+        case .unsupported(.vibrationPauses):
+            "This remote can't play silent pauses: its firmware has no silent level. Use library effects with waits instead."
+        default:
+            description
+        }
+    }
+}
+
 extension LogEntry.Category {
     var symbol: String {
         switch self {
@@ -184,6 +270,7 @@ extension LogEntry.Category {
         case .bluetooth: "antenna.radiowaves.left.and.right"
         case .device: "cpu"
         case .command: "paperplane"
+        case .haptics: "waveform"
         case .motion: "gyroscope"
         case .failure: "exclamationmark.triangle"
         case .app: "iphone"
@@ -195,6 +282,7 @@ extension LogEntry.Category {
         case .event: .accentColor
         case .failure: .red
         case .command: .purple
+        case .haptics: .pink
         case .motion: .teal
         default: .secondary
         }

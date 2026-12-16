@@ -27,6 +27,29 @@ extension View {
     func secondaryAction() -> some View { modifier(SecondaryActionStyle()) }
 }
 
+/// The Log button of every tab's navigation bar: the log opens in a sheet, so that the tab bar keeps five
+/// tabs on iPhone.
+struct LogButton: ViewModifier {
+    let model: DemoModel
+    @State private var isShowingLog = false
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Log", systemImage: "list.bullet.rectangle") { isShowingLog = true }
+                }
+            }
+            .sheet(isPresented: $isShowingLog) {
+                LogScreen(model: model, isSheet: true)
+            }
+    }
+}
+
+extension View {
+    func logButton(model: DemoModel) -> some View { modifier(LogButton(model: model)) }
+}
+
 /// A status capsule: symbol and text, readable without color.
 struct StatusBadge: View {
     let title: String

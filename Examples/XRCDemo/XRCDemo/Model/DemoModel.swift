@@ -11,6 +11,8 @@ final class DemoModel {
     let log: EventLog
     /// The Motion tab's streams and charts.
     let motion: MotionMonitor
+    /// The Haptics tab's pattern editor.
+    let hapticEditor = HapticEditor()
 
     /// Events received per kind, since launch or the last reset.
     private(set) var counts: [XRCEvent.Kind: Int] = [:]
@@ -59,8 +61,11 @@ final class DemoModel {
     private(set) var isIdentifying = false
     /// The last command error, shown until the next command.
     private(set) var commandError: String?
+    /// The last haptic command error, shown on the Haptics tab until the next haptic command.
+    private(set) var hapticError: String?
 
     @ObservationIgnored private var observed = ObservedState()
+    @ObservationIgnored private var loggedPlayback: UUID?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
 
     init(remote: XRCRemote = XRCRemote(), log: EventLog = EventLog()) {
@@ -80,6 +85,7 @@ final class DemoModel {
             log.append(.app, "XRCDemo started", details: ["No remote chosen"])
         }
         trackState()
+        trackPlayback()
         startEvents()
     }
 
@@ -139,13 +145,43 @@ final class DemoModel {
 
     func vibrate() async {
         guard let vibration else { return }
-        commandError = nil
-        let summary = "\(vibration.strength.title), \(vibration.duration.milliseconds) ms"
+        await play(XRCHapticPattern(vibration), title: "Vibration",
+                   summary: "\(vibration.strength.title), \(vibration.duration.milliseconds) ms")
+    }
+
+    /// Plays one library effect.
+    func play(_ effect: XRCHapticEffect) async {
         do throws(XRCError) {
-            try await remote.vibrate(vibration)
-            log.append(.command, "Vibration accepted", details: [summary])
+            let pattern = try XRCHapticPattern(effects: [.effect(effect)], name: effect.name)
+            await play(pattern, title: "Effect", summary: effect.description)
         } catch {
-            fail("Vibration failed", error, details: [summary])
+            failHaptics("Effect failed", error, details: [effect.description])
+        }
+    }
+
+    /// Plays a predefined pattern, or the edited one.
+    func play(_ pattern: XRCHapticPattern) async {
+        await play(pattern, title: pattern.name ?? "Pattern", summary: nil)
+    }
+
+    func playEditedPattern() async {
+        do throws(XRCError) {
+            await play(try hapticEditor.makePattern(), title: "Custom pattern", summary: nil)
+        } catch {
+            failHaptics("Custom pattern refused", error)
+        }
+    }
+
+    /// One path for every haptic command, so that the log tells how each one went.
+    private func play(_ pattern: XRCHapticPattern, title: String, summary: String?) async {
+        hapticError = nil
+        var details = summary.map { [$0] } ?? []
+        do throws(XRCError) {
+            let playback = try await remote.haptics.play(pattern)
+            details.append("\(playback.version.title), expected \(playback.expectedDuration.title)")
+            log.append(.haptics, "\(title) accepted", details: details)
+        } catch {
+            failHaptics("\(title) failed", error, details: details)
         }
     }
 
@@ -290,6 +326,35 @@ final class DemoModel {
     private func fail(_ title: String, _ error: XRCError, details: [String] = []) {
         commandError = error.description
         log.append(.failure, title, details: details + [error.description])
+    }
+
+    private func failHaptics(_ title: String, _ error: XRCError, details: [String] = []) {
+        hapticError = error.hapticExplanation
+        log.append(.failure, title, details: details + [error.description])
+    }
+
+    /// Logs how each playback ended, as XRCKit knows it.
+    private func trackPlayback() {
+        withObservationTracking {
+            _ = remote.haptics.lastPlayback
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.playbackEnded()
+                self?.trackPlayback()
+            }
+        }
+    }
+
+    private func playbackEnded() {
+        guard let playback = remote.haptics.lastPlayback, playback.id != loggedPlayback,
+              let end = playback.end else { return }
+        loggedPlayback = playback.id
+        var details = [end.title]
+        if let endedAt = playback.endedAt {
+            details.append("after \((endedAt - playback.startedAt).milliseconds) ms (iPhone side, expected \(playback.expectedDuration.title))")
+        }
+        let name = playback.pattern == nil ? "Identify" : (playback.pattern?.name ?? "Pattern")
+        log.append(end == .notReported ? .failure : .haptics, "\(name) ended", details: details)
     }
 
     /// Logs changes of availability, connection and device information.

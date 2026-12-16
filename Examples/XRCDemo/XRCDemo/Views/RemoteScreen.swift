@@ -16,11 +16,11 @@ struct RemoteScreen: View {
                 connectionSection
                 if remote.selection != nil {
                     deviceSection
-                    vibrationSection
                     identifySection
                 }
             }
             .navigationTitle("Remote")
+            .logButton(model: model)
             .confirmationDialog("Forget \(remote.selection?.name ?? "remote")?", isPresented: $isConfirmingForget,
                                 titleVisibility: .visible) {
                 Button("Forget Remote", role: .destructive) { model.forget() }
@@ -179,48 +179,6 @@ struct RemoteScreen: View {
         return nil
     }
 
-    private var vibrationSection: some View {
-        Section {
-            Picker("Strength", selection: $model.vibrationStrength) {
-                ForEach(XRCVibration.Strength.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-
-            VStack(alignment: .leading) {
-                ValueRow(title: "Duration", value: "\(Int(model.vibrationDuration)) ms")
-                Slider(value: $model.vibrationDuration, in: 20...2000, step: 20) {
-                    Text("Duration")
-                } minimumValueLabel: {
-                    Text("20 ms").font(.caption)
-                } maximumValueLabel: {
-                    Text("2 s").font(.caption)
-                }
-                .accessibilityValue("\(Int(model.vibrationDuration)) milliseconds")
-            }
-
-            Button {
-                Task { await model.vibrate() }
-            } label: {
-                Label("Vibrate", systemImage: "waveform")
-                    .frame(maxWidth: .infinity)
-            }
-            .primaryAction()
-            .disabled(unavailableReason(for: .vibration) != nil)
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
-        } header: {
-            Text("Vibration")
-        } footer: {
-            if let reason = unavailableReason(for: .vibration) {
-                Text(reason)
-            } else if let error = model.commandError {
-                Text(error).foregroundStyle(.red)
-            } else {
-                Text("Sent only when you tap Vibrate. Durations are rounded to 20 ms.")
-            }
-        }
-    }
-
     private var identifySection: some View {
         Section {
             Button {
@@ -242,7 +200,13 @@ struct RemoteScreen: View {
         } header: {
             Text("Identification")
         } footer: {
-            Text("Shows the remote's name on its screen for 3 seconds, if it has one, and pulses three times, so you can tell which remote XRCDemo uses.")
+            if let reason = unavailableReason(for: .vibration) {
+                Text(reason)
+            } else if let error = model.commandError {
+                Text(error).foregroundStyle(.red)
+            } else {
+                Text("Shows the remote's name on its screen for 3 seconds, if it has one, and pulses three times, so you can tell which remote XRCDemo uses. Vibrations and patterns are in the Haptics tab.")
+            }
         }
     }
 }
