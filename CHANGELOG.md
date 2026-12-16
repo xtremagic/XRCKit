@@ -24,6 +24,11 @@ All notable changes to XRCKit are documented here. The format follows
 - Screen texts wait for the end of a haptic playback as the remote reports it, not for a fixed duration.
 - The haptics documentation tells which pauses are silent on firmware 2.1.x: waits between library effects
   are; pauses between vibration steps need `XRCFeature.vibrationPauses`.
+- The first image an `XRCRemote` sends to a remote starts with an empty write, which empties the remote's
+  image buffer: a transfer cut in the middle by an earlier session of the app can no longer shift the
+  next image. If that write gets no answer, later images to that remote are sent without it.
+- XRCKit's timers (tap window, connection timeouts, reconnection delays, screen spacing, `identify()`)
+  run on the engine's clock, so virtual remotes control them.
 
 ### Added
 
@@ -76,7 +81,14 @@ All notable changes to XRCKit are documented here. The format follows
   through `orientationChanges()`, with hysteresis and a minimum duration set by `XRCOrientationSettings`
   (provisional defaults); `XRCSensorState` and the rate actually received. A sensor is subscribed only
   while a stream needs it, with one Bluetooth subscription shared by all streams.
-- `Examples/XRCDemo`, an iOS example app that uses XRCKit's public API only.
+- `Examples/XRCDemo`, an iOS example app that uses XRCKit's public API only, with a Physical Remote and
+  a Virtual Remote mode.
+- **XRCKitTesting**, a second product that depends on XRCKit: `XRCSimulator` (virtual Bluetooth
+  environment, Bluetooth availability, simulated system picker, manual or real-time timing,
+  `settle()`, `advance(by:)`, `run(_:)`), `XRCVirtualRemote` (button, magnet, taps, double taps, motion,
+  range, power, restart, faults; its screen, playbacks and refusals), `XRCVirtualFirmware` (2.1.2, 2.1,
+  experimental 2.2, unrecognized), `XRCVirtualClock`, `XRCVirtualScreen`, `XRCVirtualHapticPlayback`,
+  `XRCVirtualRefusal` and `XRCMotionScenario`. A DocC catalog with a quick start and fifteen examples.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API). Its
   Haptic Sequence writes are checked like the public API's, and it plays only a sequence it wrote.
 

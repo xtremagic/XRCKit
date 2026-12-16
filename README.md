@@ -35,12 +35,15 @@ its screen and follow its motion.
 - Several remotes at once, one `XRCRemote` each.
 - `@Observable` state for SwiftUI and UIKit, `async`/`await`, typed errors, Swift 6 strict concurrency.
 - No dependencies. No Bluetooth activity, and no permission prompt, until you start using a remote.
+- **XRCKitTesting**, a separate product: virtual remotes that run XRCKit's real engine, to develop, test,
+  preview and demo an app without a remote, Bluetooth or permission, with a virtual clock for
+  deterministic tests.
 
 ## Requirements
 
 - iOS 18.0 or later; Swift 6.2 or later (Xcode 26 or later).
 - An XRC remote. Bluetooth doesn't work in the iOS Simulator: the package builds and its tests run
-  there, but connecting to a remote needs a device.
+  there, but connecting to a remote needs a device. Without one, use XRCKitTesting's virtual remotes.
 
 ## Installation
 
@@ -52,8 +55,15 @@ dependencies: [
 ],
 targets: [
     .target(name: "MyApp", dependencies: ["XRCKit"]),
+    .testTarget(name: "MyAppTests", dependencies: [
+        "MyApp",
+        .product(name: "XRCKitTesting", package: "XRCKit"),   // virtual remotes, for tests only
+    ]),
 ]
 ```
+
+XRCKitTesting depends on XRCKit, never the reverse: an app that links only XRCKit contains no
+simulation code.
 
 No version has been tagged yet; until then, depend on a specific revision.
 
@@ -97,6 +107,33 @@ struct ContentView: View {
 
 Choosing a remote depends on the selection mode; see
 [Getting Started](Sources/XRCKit/XRCKit.docc/GettingStarted.md).
+
+### Testing without a remote
+
+```swift
+import Testing
+import XRCKit
+import XRCKitTesting
+
+@MainActor
+@Test func doubleTapRevealsTheCard() async throws {
+    let simulator = XRCSimulator()                 // virtual Bluetooth, virtual clock
+    let virtualRemote = simulator.addRemote()      // firmware 2.1.2's behavior
+    let remote = try await simulator.makeRemote(connectedTo: virtualRemote)
+    let reveal = CardReveal(remote: remote, card: try XRCScreenText("Q♥"))   // your app's code
+    reveal.start()
+    await simulator.settle()
+
+    virtualRemote.doubleTap()
+    await simulator.advance(by: .milliseconds(500))   // no real waiting
+
+    #expect(virtualRemote.screen.content.readableText == "Q♥")
+    #expect(virtualRemote.playbacks.count == 1)
+}
+```
+
+A virtual remote is not a real one: test on hardware before you release. See
+[What a virtual remote reproduces](Sources/XRCKitTesting/XRCKitTesting.docc/SimulationFidelity.md).
 
 ### Haptics
 
@@ -144,14 +181,20 @@ previews and transfers.
 - [Using motion](Sources/XRCKit/XRCKit.docc/UsingMotion.md): axes, units, rate, orientation, energy.
 - [Firmware compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md): supported firmware and
   their guarantees.
-- The API reference is a DocC catalog: in Xcode, choose **Product > Build Documentation**.
+- XRCKitTesting: [Quick start](Sources/XRCKitTesting/XRCKitTesting.docc/QuickStart.md),
+  [Testing with virtual remotes](Sources/XRCKitTesting/XRCKitTesting.docc/TestingWithVirtualRemotes.md)
+  (fifteen examples), [What a virtual remote reproduces](Sources/XRCKitTesting/XRCKitTesting.docc/SimulationFidelity.md).
+- The API reference is two DocC catalogs, XRCKit and XRCKitTesting: in Xcode, choose
+  **Product > Build Documentation**.
 
 ## Example app
 
 [`Examples/XRCDemo`](Examples/XRCDemo/README.md) is an iOS app built on XRCKit's public API: choosing and
 connecting a remote, live events, the event log, haptics (vibrations, patterns, effects, a pattern editor)
-and `identify()`, screen texts and images, and motion. Open
-`Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package from this repository.
+and `identify()`, screen texts and images, and motion. Its **Virtual Remote** mode runs on the iOS
+Simulator, without hardware or Bluetooth: a panel plays the remote's button, magnet, taps, orientation and
+range, and shows its screen and vibrations. Open `Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package
+from this repository.
 
 ## Building and testing
 
@@ -168,14 +211,16 @@ xcodebuild test -scheme XRCKit \
   -parallel-testing-enabled NO
 ```
 
-A separate client package, `Tests/Fixtures/ClientPackage`, checks the public API from another module:
+A separate client package, `Tests/Fixtures/ClientPackage`, checks the public API from another module, and
+compiles and runs XRCKitTesting's documentation examples (Swift Testing and XCTest):
 
 ```sh
 swift test --package-path Tests/Fixtures/ClientPackage
 ```
 
-The tests use a simulated Bluetooth environment (several remotes, range, Bluetooth state, permission);
-they don't need, and never use, a real remote.
+The tests use XRCKitTesting's simulated Bluetooth environment (several remotes, range, Bluetooth state,
+permission); they don't need, and never use, a real remote. The virtual firmware is checked against the
+protocol's constants and encodings independently of XRCKit's own encoders.
 
 ## Maintenance channel
 

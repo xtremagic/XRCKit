@@ -31,6 +31,10 @@ XRCKit can't use at all stays connected, reports ``XRCFirmwareSupport/unsupporte
 On firmware 2.1.x, ``XRCDeviceInfo/isUpdateRecommended`` is true: the remote works, but with the weaker
 guarantees below, and that firmware accepts unsigned firmware updates.
 
+XRCKitTesting offers a virtual remote for each row: 2.1.2, the first 2.1 build, an experimental 2.2 and an
+unrecognized firmware. The 2.2 profile follows the protocol draft: no firmware implements it, so it
+validates nothing on hardware.
+
 ## Guarantees by firmware
 
 | | 2.1.x | 2.2 |

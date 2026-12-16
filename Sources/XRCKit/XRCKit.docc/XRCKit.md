@@ -21,6 +21,9 @@ XRCKit follows a few rules you can rely on:
 XRCKit works with remotes running firmware 2.1.x and with the 2.2 protocol. ``XRCRemote/device`` tells
 what the connected remote offers; a feature it lacks is refused with ``XRCError/unsupported(_:)``.
 
+To develop, test, preview or demo your app without a remote, use the XRCKitTesting product: its virtual
+remotes run XRCKit's real engine, without Bluetooth.
+
 ## Topics
 
 ### Essentials
