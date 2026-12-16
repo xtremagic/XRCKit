@@ -71,6 +71,44 @@ struct ScreenTextValueTests {
         #expect(throws: XRCError.self) { try XRCScreenText([.text("{S}")]) }
     }
 
+    @Test("Conversion on request: accents, ligatures and typographic punctuation become ASCII",
+          arguments: [
+            ("Prédiction", "Prediction"), ("Élodie", "Elodie"), ("cœur", "coeur"), ("l’as", "l'as"),
+            ("ÇA VA ?", "CA VA ?"), ("Straße", "Strasse"), ("Øre ﬁn", "Ore fin"), ("“A” «B» ‘C’", "\"A\" \"B\" 'C'"),
+            ("1–2 — 3", "1-2 - 3"), ("Wait…", "Wait..."), ("e\u{301}", "e"), ("A\u{00A0}B\u{202F}C", "A B C"),
+          ])
+    func conversion(_ input: String, _ expected: String) throws {
+        #expect(try XRCScreenText(converting: input).description == expected)
+        #expect(throws: XRCError.self) { try XRCScreenText(input) }   // never converted by default
+    }
+
+    @Test("Conversion keeps the suits and line breaks; outlined suits and other separators become them")
+    func conversionKeepsSuits() throws {
+        let text = try XRCScreenText(converting: "Dame ♥ ♡\r\nRoi\u{2028}♣\u{FE0F}\t♤")
+        #expect(text.elements == [.text("Dame "), .suit(.hearts), .text(" "), .suit(.hearts), .lineBreak,
+                                  .text("Roi"), .lineBreak, .suit(.clubs), .text(" "), .suit(.spades)])
+        #expect(try XRCScreenText(converting: "A♥ 10♠") == (try XRCScreenText("A♥ 10♠")))
+    }
+
+    @Test("Conversion still refuses characters without an ASCII equivalent",
+          arguments: ["😀", "€", "{", "}", "{H}", "日本", "\u{7F}", "½"])
+    func conversionRefused(_ string: String) {
+        #expect(throws: XRCError.self) { try XRCScreenText(converting: "A" + string) }
+    }
+
+    @Test("The size is checked after the conversion")
+    func conversionLength() throws {
+        let fortySix = String(repeating: "x", count: 46)
+        #expect(try XRCScreenText(converting: fortySix + "…").byteCount == 49)
+        #expect(throws: XRCError.self) { try XRCScreenText(converting: fortySix + "œœ") }   // 50 bytes once spelled out
+        do {
+            _ = try XRCScreenText(converting: "A😀")
+            Issue.record("accepted an emoji")
+        } catch {
+            #expect(error.description.contains("no ASCII equivalent"))
+        }
+    }
+
     @Test("Card suits: symbols and descriptions")
     func suits() {
         #expect(XRCCardSuit.allCases.map(\.symbol) == ["♠", "♥", "♦", "♣"])

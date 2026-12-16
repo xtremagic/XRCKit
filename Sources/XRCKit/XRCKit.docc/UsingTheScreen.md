@@ -28,8 +28,27 @@ try await remote.clearScreen()
 let card = try XRCScreenText([.text("10"), .suit(.diamonds)])
 ```
 
-Anything else (accents, emoji, tabs) throws ``XRCError/invalidArgument(_:)``: convert it yourself, for
-example by removing accents, so that the audience never sees a character you didn't choose.
+Anything else (accents, emoji, tabs) throws ``XRCError/invalidArgument(_:)``, so that the audience never
+sees a character you didn't choose.
+
+## Convert text from users
+
+Names and words typed by a user often contain accents and typographic punctuation: the iOS keyboard turns
+`'` into `’` and `--` into `—`. When an approximation is acceptable, ask for a conversion explicitly:
+
+```swift
+let text = try XRCScreenText(converting: "Élodie’s “Prédiction”")
+// text.description == "Elodie's \"Prediction\""
+```
+
+``XRCScreenText/init(converting:)`` removes accents (`é` → `e`), spells out ligatures (`œ` → `oe`,
+`ß` → `ss`), replaces curly quotes, dashes, ellipses and special spaces with ASCII, and keeps the four suits.
+It checks the size afterwards: the converted text can be longer than the original. Characters without an
+ASCII equivalent (emoji, other scripts, `€`, `{`, `}`) still throw. Removing accents can change a word's
+meaning, so show the user ``XRCScreenText/description``, which is what the remote will draw.
+
+In a text field meant for the screen, you can also turn off smart punctuation (the `smartQuotesType` and
+`smartDashesType` text input traits in UIKit), so that the keyboard types the ASCII characters themselves.
 
 A text takes at most ``XRCScreenText/maximumByteCount`` bytes: one per character or line break, three per
 suit.
@@ -61,7 +80,9 @@ proves the text is on the screen:
 
 ## Fast updates
 
-Texts are written one at a time, at least 200 ms apart: the remote needs about that long to redraw. A text
+Texts are written one at a time, at least 200 ms apart. The remote takes one command at a time from a
+small queue shared by every command, and reports neither when a text is drawn nor when it drops one: the
+interval is a safety margin chosen by XRCKit, not a measured limit of the remote. A text
 sent while a vibration requested with ``XRCRemote/vibrate(_:)`` or ``XRCRemote/identify()`` plays waits for
 its end, when the remote can draw again. When you send texts faster, for example on every keystroke, the
 latest one wins: a text still waiting when a

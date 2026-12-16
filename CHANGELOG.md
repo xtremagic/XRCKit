@@ -36,6 +36,9 @@ All notable changes to XRCKit are documented here. The format follows
   200 ms apart and not during a vibration requested through XRCKit; a waiting text replaced by a newer one
   throws `XRCError.superseded`.
 - `XRCError.superseded`.
+- `XRCScreenText(converting:)`: an explicit conversion of user text to what the screen can show (accents
+  removed, typographic quotes, dashes and ellipses replaced, outlined suits turned into suits), checked
+  after conversion. The strict initializers are unchanged and never alter a text.
 - `Examples/XRCDemo`, an iOS example app that uses XRCKit's public API only.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API).
 

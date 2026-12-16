@@ -19,7 +19,7 @@ their remote, stay connected to it, receive its button presses, and make it vibr
   known without being mistaken for events; no replay after a reconnection.
 - Simple vibration (three strengths, 20 ms to 2 s) and identification of the remote in use.
 - Short texts and card suits on the remote's screen, checked before sending, with honest status: the
-  remote never reports what its screen shows.
+  remote never reports what its screen shows; an explicit conversion for text typed by users.
 - Works with firmware 2.1.x and the 2.2 protocol: firmware version, capabilities, and honest limits for
   older firmware (no made-up time, sequence number or state).
 - Several remotes at once, one `XRCRemote` each.

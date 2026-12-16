@@ -69,6 +69,11 @@ public enum PublicUsage {
         }
     }
 
+    /// Converted text from the user: explicit, and checked after conversion.
+    public static func screenText(from userInput: String) -> XRCScreenText? {
+        try? XRCScreenText(converting: userInput)
+    }
+
     public static func makeRemote() -> XRCRemote {
         var configuration = XRCConfiguration()
         configuration.selectionMode = .coreBluetooth

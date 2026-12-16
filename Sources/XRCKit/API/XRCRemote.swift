@@ -95,10 +95,12 @@ public final class XRCRemote {
     /// Pause between the pulses of ``identify()``, and how long its text stays on screen.
     @ObservationIgnored package var identifyPulseInterval: Duration = .milliseconds(250)
     @ObservationIgnored package var identifyDisplayDuration: Duration = .seconds(3)
-    /// Counts screen writes, so that identify() clears only its own text.
     /// Writes to the screen text, by identify() and by maintenance; lets identify() clear only its own text.
     @ObservationIgnored var screenWrites = 0
-    /// The shortest time between two screen texts.
+    /// The shortest time between two screen texts. A margin, not a measured limit: firmware 2.1.x takes one
+    /// command per loop pass from a 10-message queue shared by every command, acknowledges a write before
+    /// drawing it, and drops commands silently when the queue is full. Kept from RemoteControlKit (200 ms,
+    /// an estimate); to revisit only with measurements on a remote.
     @ObservationIgnored package var screenTextInterval: Duration = .milliseconds(200)
     @ObservationIgnored private var screenPending: ScreenRequest?
     @ObservationIgnored private var screenPump: Task<Void, Never>?
