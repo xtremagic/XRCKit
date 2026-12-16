@@ -80,6 +80,11 @@ public final class XRCRemote {
     @ObservationIgnored weak var maintenance: XRCMaintenanceSession?
     /// Turns off the notifications of the last ended maintenance session; awaited before a new one opens.
     @ObservationIgnored var maintenanceTeardown: Task<Void, Never>?
+    /// A maintenance session is open on the connected remote, through this `XRCRemote` or another one of the
+    /// process: public commands are refused.
+    var isInMaintenance: Bool {
+        maintenance?.isOpen == true || link.map { XRCMaintenanceSession.isOpen(on: $0.id) } == true
+    }
 
     /// How long a connection may take before the state shows ``XRCConnectionState/waitingForRemote``.
     @ObservationIgnored package var connectingGracePeriod: Duration = .seconds(5)
@@ -407,7 +412,7 @@ public final class XRCRemote {
             if index > 0 {
                 do { try await backend.clock.sleep(for: identifyPulseInterval) } catch { throw .cancelled }
                 guard epoch == current.epoch else { throw .notConnected }
-                if maintenance?.isOpen == true { throw .busy }
+                if isInMaintenance { throw .busy }
             }
             // Like play(_:): a cancelled task sends nothing more.
             if Task.isCancelled { throw .cancelled }
@@ -429,7 +434,7 @@ public final class XRCRemote {
             // Only if the same connection is up, no maintenance is in progress, and nothing else was written
             // to the screen meanwhile, is being sent (an image replaces the name) or is waiting to be.
             guard let self, self.epoch == token, self.screenWrites == shown, self.screenPending == nil,
-                  self.screenInFlight == nil, self.maintenance?.isOpen != true, let link = self.link else { return }
+                  self.screenInFlight == nil, !self.isInMaintenance, let link = self.link else { return }
             do {
                 try await self.backend.central.write(ScreenTextCodec.blank, to: GATT.screenText, on: link.id)
                 if self.epoch == token, self.screenWrites == shown {
@@ -533,7 +538,7 @@ public final class XRCRemote {
                 request.continuation.resume(returning: .failure(.notConnected))
                 continue
             }
-            if maintenance?.isOpen == true {
+            if isInMaintenance {
                 request.continuation.resume(returning: .failure(.busy))
                 continue
             }
@@ -585,7 +590,7 @@ public final class XRCRemote {
         for (index, packet) in packets.enumerated() {
             if index > 0 {
                 guard request.epoch == epoch, link.id == self.link?.id else { return .failure(.notConnected) }
-                if maintenance?.isOpen == true { return .failure(.busy) }
+                if isInMaintenance { return .failure(.busy) }
                 if screenInFlight?.isCancelled == true { return .failure(.cancelled) }
             }
             do {
@@ -651,7 +656,7 @@ public final class XRCRemote {
         guard availability == .poweredOn || availability == .notStarted else { throw .bluetoothUnavailable(availability) }
         guard selection != nil else { throw .noSelection }
         guard let link, link.isReady else { throw .notConnected }
-        if maintenance?.isOpen == true { throw .busy }
+        if isInMaintenance { throw .busy }
         guard link.generation != .unsupported else { throw .incompatibleFirmware }
         return link
     }

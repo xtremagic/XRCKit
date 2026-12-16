@@ -128,7 +128,7 @@ public final class XRCHaptics {
         for (index, write) in writes.enumerated() {
             if index > 0 {
                 guard remote.epoch == link.epoch else { throw .notConnected }
-                if remote.maintenance?.isOpen == true { throw .busy }
+                if remote.isInMaintenance { throw .busy }
                 if Task.isCancelled { throw .cancelled }
             }
             // Only a report that arrives during the write that starts the playback can be its own.

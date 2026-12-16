@@ -90,7 +90,10 @@ All notable changes to XRCKit are documented here. The format follows
   experimental 2.2, unrecognized), `XRCVirtualClock`, `XRCVirtualScreen`, `XRCVirtualHapticPlayback`,
   `XRCVirtualRefusal` and `XRCMotionScenario`. A DocC catalog with a quick start and fifteen examples.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API). Its
-  Haptic Sequence writes are checked like the public API's, and it plays only a sequence it wrote.
+  Haptic Sequence writes are checked like the public API's, and it plays only a sequence it wrote. One
+  session at a time per remote, across every `XRCRemote` of the process; it reports the connection's
+  packet length, sends nothing from a cancelled task, and documents what stays available, what is refused
+  and what stops while it is open.
 
 ### Removed
 

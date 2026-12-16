@@ -11,21 +11,24 @@ import Foundation
 extension XRCRemote {
     /// Opens raw access to the connected remote, for maintenance.
     ///
-    /// While the session is open, public commands throw ``XRCError/busy``; events keep being delivered.
-    /// The session ends with ``XRCMaintenanceSession/end()``, when it is released, or when the
-    /// connection ends; it never survives a reconnection.
-    /// - Throws: ``XRCError/noSelection``, ``XRCError/notConnected``, or ``XRCError/busy`` if a session is
-    ///   already open.
+    /// Opening never waits for the remote's other work: operations in progress stop at their next step
+    /// (see ``XRCMaintenanceSession`` for what is allowed during a session). The session ends with
+    /// ``XRCMaintenanceSession/end()``, when it is released, or when the connection ends; it never survives
+    /// a reconnection.
+    /// - Throws: ``XRCError/noSelection``, ``XRCError/notConnected``, ``XRCError/cancelled`` if the calling
+    ///   task is cancelled, or ``XRCError/busy`` if a session is already open on this remote, through this
+    ///   `XRCRemote` or another one of the process.
     @_spi(XRCMaintenance)
     public func beginMaintenanceSession() async throws(XRCError) -> XRCMaintenanceSession {
         guard selection != nil else { throw .noSelection }
         guard link?.isReady == true else { throw .notConnected }
-        if maintenance?.isOpen == true { throw .busy }
+        if isInMaintenance { throw .busy }
         // Let the previous session turn its notifications off first, or they would go off under this one.
         await maintenanceTeardown?.value
+        if Task.isCancelled { throw .cancelled }
         guard let link, link.isReady else { throw .notConnected }
-        if maintenance?.isOpen == true { throw .busy }
-        let session = XRCMaintenanceSession(remote: self, epoch: link.epoch)
+        if isInMaintenance { throw .busy }
+        let session = XRCMaintenanceSession(remote: self, epoch: link.epoch, peripheral: link.id)
         maintenance = session
         return session
     }
@@ -34,6 +37,39 @@ extension XRCRemote {
 /// Raw access to the connected remote's Bluetooth characteristics, for maintenance.
 ///
 /// Characteristics are identified by their UUID, whatever their service. Every write expects a response.
+/// The channel is generic: it knows no maintenance protocol, and it isn't a security boundary (anyone can
+/// import the SPI; what a remote accepts is the firmware's decision).
+///
+/// **One session at a time per remote.** Opening a second session on the same remote, through the same
+/// `XRCRemote` or another one of the process, throws ``XRCError/busy``. Sessions on different remotes are
+/// independent.
+///
+/// **While a session is open:**
+/// - Delivered as usual: events (button, magnet, taps and double taps, with their arbitration), motion
+///   streams, the end of a haptic playback already started, connection state and device information.
+/// - Refused with ``XRCError/busy``: vibrations and haptic patterns, `identify()`, screen texts, images and
+///   clearing, including requests that were waiting for their turn; another session.
+/// - Stopped at their next step with ``XRCError/busy``: an image transfer (the remote's buffer is then known
+///   to be incomplete, and the next image starts with a reset) and the pulses of `identify()`. If clearing the
+///   name `identify()` showed falls during the session, it is skipped: the name stays until the next screen
+///   write.
+/// - Nothing is suspended or resumed behind the caller's back: a motion stream keeps its notifications on;
+///   stop it first if the session needs the bandwidth.
+/// - `disconnect()`, `forget()` and a new selection are accepted, and end the session.
+///
+/// **Ending.** The session ends with ``end()``, when its owner releases it, when its `XRCRemote` is released,
+/// and when the connection ends for any reason: a disconnection, a remote out of range or restarting,
+/// Bluetooth turned off, or an operation without an answer (Core Bluetooth's 10-second timeout closes the
+/// connection). It never resumes after a reconnection. Once it has ended, its notification streams finish,
+/// every call throws ``XRCError/notConnected``, public commands are accepted again at once, and the
+/// notifications it turned on are turned off if the connection is still up (a new session waits for that).
+///
+/// **Time limits and cancellation.** Every read, write or subscription completes, fails or times out within
+/// Core Bluetooth's operation timeout (10 seconds); a timeout closes the connection, so nothing stays
+/// pending. A call from a cancelled task throws ``XRCError/cancelled`` and sends nothing. An operation
+/// already sent can't be withdrawn: it completes with the remote's answer, a timeout or a disconnection. A
+/// write the remote acknowledged is reported as done even if the session ended meanwhile; a read then throws
+/// ``XRCError/notConnected``.
 ///
 /// One rule applies here as everywhere in XRCKit: haptic writes are checked before they are sent. A Haptic
 /// Sequence takes 8 bytes, without effect 118 or 124–127; Play Haptic is written only after this session
@@ -49,6 +85,8 @@ public final class XRCMaintenanceSession {
 
     private weak var remote: XRCRemote?
     private let epoch: Int
+    /// The remote's Bluetooth identifier, for the one-session-per-remote rule.
+    private let peripheral: UUID
     private var streams: [UUID: [UUID: AsyncStream<Data>.Continuation]] = [:]
     /// Notifications this session turned on, turned off again when it ends while still connected.
     private var enabled: Set<UUID> = []
@@ -56,9 +94,23 @@ public final class XRCMaintenanceSession {
     private var wroteCheckedSequence = false
     private var lastSequence: Data?
 
-    init(remote: XRCRemote, epoch: Int) {
+    /// The open session of each remote in the process, held weakly.
+    private static var sessions: [UUID: WeakSession] = [:]
+
+    private struct WeakSession {
+        weak var session: XRCMaintenanceSession?
+    }
+
+    /// Whether a session of any `XRCRemote` of the process is open on the remote `peripheral`.
+    static func isOpen(on peripheral: UUID) -> Bool {
+        sessions[peripheral]?.session?.isOpen == true
+    }
+
+    init(remote: XRCRemote, epoch: Int, peripheral: UUID) {
         self.remote = remote
         self.epoch = epoch
+        self.peripheral = peripheral
+        Self.sessions[peripheral] = WeakSession(session: self)
     }
 
     isolated deinit {
@@ -71,8 +123,17 @@ public final class XRCMaintenanceSession {
         return attributes.contains(characteristic)
     }
 
+    /// The longest value one write can carry on this connection: the connection's single-packet length
+    /// (ATT MTU − 3), from 20 to 512 bytes. Writing longer values isn't refused, but needs more than one
+    /// Bluetooth exchange.
+    public func maximumWriteLength() throws(XRCError) -> Int {
+        let (remote, id, _) = try current()
+        return min(max(remote.backend.central.maximumWriteLength(on: id), 20), 512)
+    }
+
     public func read(_ characteristic: UUID) async throws(XRCError) -> Data {
         let (remote, id, _) = try current(requiring: characteristic)
+        if Task.isCancelled { throw .cancelled }
         let value = try await remote.backend.central.read(characteristic, on: id)
         _ = try current()
         return value
@@ -80,6 +141,7 @@ public final class XRCMaintenanceSession {
 
     public func write(_ data: Data, to characteristic: UUID) async throws(XRCError) {
         let (remote, id, _) = try current(requiring: characteristic)
+        if Task.isCancelled { throw .cancelled }
         if characteristic == GATT.hapticSequence {
             try HapticSequenceCodec.check(data)
         }
@@ -111,6 +173,7 @@ public final class XRCMaintenanceSession {
     /// Notifications of a characteristic, until the stream is cancelled or the session ends.
     public func notifications(from characteristic: UUID) async throws(XRCError) -> AsyncStream<Data> {
         let (remote, id, _) = try current(requiring: characteristic)
+        if Task.isCancelled { throw .cancelled }
         try await remote.backend.central.setNotifications(true, for: characteristic, on: id)
         // The session may have ended while subscribing.
         _ = try current()
@@ -158,6 +221,8 @@ public final class XRCMaintenanceSession {
     func close() {
         guard open else { return }
         open = false
+        // In deinit, weak references to this session already read nil.
+        if let other = Self.sessions[peripheral]?.session, other !== self {} else { Self.sessions[peripheral] = nil }
         let all = streams.values.flatMap(\.values)
         streams = [:]
         for continuation in all { continuation.finish() }

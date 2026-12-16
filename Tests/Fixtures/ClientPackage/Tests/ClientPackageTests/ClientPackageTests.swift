@@ -12,6 +12,7 @@ struct ClientPackageTests {
         let remote = PublicUsage.makeRemote()
         let tool = MaintenanceTool(remote: remote)
         await #expect(throws: XRCError.noSelection) { try await tool.readRaw(UUID()) }
+        await #expect(throws: XRCError.noSelection) { try await tool.writeInPackets(Data([1]), to: UUID()) }
         // Nothing touched Bluetooth.
         #expect(remote.availability == .notStarted)
         #expect(remote.connectionState == .noSelection)

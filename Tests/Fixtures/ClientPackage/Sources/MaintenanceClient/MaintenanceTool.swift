@@ -17,4 +17,17 @@ public final class MaintenanceTool {
         defer { session.end() }
         return try await session.read(characteristic)
     }
+
+    /// Writes `data` in packets the connection carries in one exchange, through a short maintenance session.
+    public func writeInPackets(_ data: Data, to characteristic: UUID) async throws(XRCError) {
+        let session = try await remote.beginMaintenanceSession()
+        defer { session.end() }
+        let length = try session.maximumWriteLength()
+        var offset = data.startIndex
+        while offset < data.endIndex {
+            let end = data.index(offset, offsetBy: length, limitedBy: data.endIndex) ?? data.endIndex
+            try await session.write(data[offset..<end], to: characteristic)
+            offset = end
+        }
+    }
 }
