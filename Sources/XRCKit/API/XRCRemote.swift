@@ -38,9 +38,16 @@ public final class XRCRemote {
     /// pattern or ``identify()`` until it reports the end (see ``XRCHaptics``). Same as
     /// `haptics.isPlaying`.
     public var isVibrating: Bool { haptics.isPlaying }
-    /// The last text the remote accepted on the current connection, `nil` before the first one and after a
-    /// disconnection. The remote never reports what its screen shows: see <doc:UsingTheScreen>.
-    public internal(set) var lastScreenText: XRCScreenText?
+    /// The last text the remote accepted on the current connection, `nil` before the first one, after a
+    /// disconnection, and once an image replaced it (``XRCScreen/lastContent``). The remote never reports
+    /// what its screen shows: see <doc:UsingTheScreen>.
+    public internal(set) var lastScreenText: XRCScreenText? {
+        get {
+            if case .text(let text) = screen.lastContent { return text }
+            return nil
+        }
+        set { screen.lastContent = newValue.map { .text($0) } }
+    }
     /// Why and when the latest connection ended; `nil` if no connection has ended yet.
     public private(set) var lastDisconnection: XRCDisconnection?
     /// The remote's accelerometer and gyroscope, and the orientation XRCKit computes from them. Nothing is
@@ -49,6 +56,8 @@ public final class XRCRemote {
     /// The remote's vibrations: patterns, library effects, playback state and capabilities. See
     /// <doc:UsingHaptics>.
     public let haptics = XRCHaptics()
+    /// The remote's screen: texts, images and the transfer in progress. See <doc:UsingScreenImages>.
+    public let screen = XRCScreen()
 
     // MARK: Private state
 
@@ -101,7 +110,8 @@ public final class XRCRemote {
     /// Pause between the pulses of ``identify()``, and how long its text stays on screen.
     @ObservationIgnored package var identifyPulseInterval: Duration = .milliseconds(250)
     @ObservationIgnored package var identifyDisplayDuration: Duration = .seconds(3)
-    /// Writes to the screen text, by identify() and by maintenance; lets identify() clear only its own text.
+    /// Writes to the screen, by identify(), by maintenance and by images (at their start and end); lets
+    /// identify() clear only its own text.
     @ObservationIgnored var screenWrites = 0
     /// The shortest time between two screen texts. A margin, not a measured limit: firmware 2.1.x takes one
     /// command per loop pass from a 10-message queue shared by every command, acknowledges a write before
@@ -113,9 +123,19 @@ public final class XRCRemote {
     @ObservationIgnored private var screenPumpToken: UUID?
     @ObservationIgnored private var screenNextWrite: ContinuousClock.Instant?
 
+    /// The image being sent, and whether its caller cancelled it.
+    @ObservationIgnored private var screenInFlight: (id: UUID, isCancelled: Bool)?
+    /// The remotes that may hold an incomplete image buffer: an image stopped midway, or written by a
+    /// maintenance session. Their next image starts with a reset. Kept across reconnections: closing a
+    /// connection on the iPhone doesn't prove the remote's link dropped (another app may hold it), so
+    /// only a complete transfer clears the mark.
+    @ObservationIgnored var screenImageBufferDirty: Set<UUID> = []
+    /// Image writes made by maintenance sessions, so that a transfer they overlap doesn't clear the mark.
+    @ObservationIgnored var maintenanceImageWrites = 0
+
     private struct ScreenRequest {
         let id: UUID
-        let text: XRCScreenText
+        let content: XRCScreenContent
         let epoch: Int
         let continuation: CheckedContinuation<Result<Void, XRCError>, Never>
     }
@@ -146,6 +166,7 @@ public final class XRCRemote {
         self.connectionState = selection == nil ? .noSelection : .idle
         motion.remote = self
         haptics.remote = self
+        screen.remote = self
         backend.central.onEvent = { [weak self] event in self?.handle(event) }
         backend.picker?.onKnownRemotes = { [weak self] known in self?.reconcile(known) }
         backend.picker?.onRemoval = { [weak self] id in self?.removedOutsideApp(id) }
@@ -394,9 +415,9 @@ public final class XRCRemote {
             // A playback may start between the wake-up and this task's turn.
             while let haptics, haptics.isBusy, !Task.isCancelled { await haptics.waitUntilIdle() }
             // Only if the same connection is up, no maintenance is in progress, and nothing else was written
-            // to the screen meanwhile or is waiting to be.
+            // to the screen meanwhile, is being sent (an image replaces the name) or is waiting to be.
             guard let self, self.epoch == token, self.screenWrites == shown, self.screenPending == nil,
-                  self.maintenance?.isOpen != true, let link = self.link else { return }
+                  self.screenInFlight == nil, self.maintenance?.isOpen != true, let link = self.link else { return }
             do {
                 try await self.backend.central.write(ScreenTextCodec.blank, to: GATT.screenText, on: link.id)
                 if self.epoch == token, self.screenWrites == shown {
@@ -423,7 +444,17 @@ public final class XRCRemote {
     ///   ``XRCError/unsupported(_:)`` for a remote without a screen; ``XRCError/incompatibleFirmware``,
     ///   ``XRCError/busy``, or ``XRCError/communicationFailed(_:)``.
     public func showText(_ text: XRCScreenText) async throws(XRCError) {
-        let current = try readyLink(for: .screenText)
+        try await showOnScreen(.text(text))
+    }
+
+    /// Queues `content` for the screen pump, replacing what was waiting.
+    func showOnScreen(_ content: XRCScreenContent) async throws(XRCError) {
+        let feature: XRCFeature
+        switch content {
+        case .text: feature = .screenText
+        case .image: feature = .screenImage
+        }
+        let current = try readyLink(for: feature)
         let id = UUID()
         let result: Result<Void, XRCError> = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -432,7 +463,8 @@ public final class XRCRemote {
                     return
                 }
                 screenPending?.continuation.resume(returning: .failure(.superseded))
-                screenPending = ScreenRequest(id: id, text: text, epoch: current.epoch, continuation: continuation)
+                screenPending = ScreenRequest(id: id, content: content, epoch: current.epoch, continuation: continuation)
+                screen.pending = content
                 startScreenPump()
             }
         } onCancel: {
@@ -448,8 +480,10 @@ public final class XRCRemote {
     }
 
     private func cancelScreenRequest(_ id: UUID) {
+        if screenInFlight?.id == id { screenInFlight?.isCancelled = true }
         guard let pending = screenPending, pending.id == id else { return }
         screenPending = nil
+        screen.pending = nil
         pending.continuation.resume(returning: .failure(.cancelled))
     }
 
@@ -460,7 +494,7 @@ public final class XRCRemote {
         screenPump = Task { [weak self] in await self?.runScreenPump(token) }
     }
 
-    /// Writes the waiting text, one at a time and `screenTextInterval` apart, until none is waiting.
+    /// Writes the waiting text or image, one at a time and `screenTextInterval` apart, until none is waiting.
     private func runScreenPump(_ token: UUID) async {
         defer {
             if screenPumpToken == token {
@@ -482,6 +516,7 @@ public final class XRCRemote {
             }
             guard !Task.isCancelled, let request = screenPending else { return }
             screenPending = nil
+            screen.pending = nil
             guard request.epoch == epoch, let link, link.isReady else {
                 request.continuation.resume(returning: .failure(.notConnected))
                 continue
@@ -492,18 +527,62 @@ public final class XRCRemote {
             }
             screenWrites += 1
             let result: Result<Void, XRCError>
-            do {
-                try await backend.central.write(request.text.encoded, to: GATT.screenText, on: link.id)
-                result = .success(())
-            } catch {
-                result = .failure(error)
+            switch request.content {
+            case .text(let text):
+                do {
+                    try await backend.central.write(text.encoded, to: GATT.screenText, on: link.id)
+                    result = .success(())
+                } catch {
+                    result = .failure(error)
+                }
+            case .image(let image):
+                result = await sendImage(image, request: request, link: link)
             }
             if request.epoch == epoch {
                 delayScreenWrites(by: screenTextInterval)
-                if case .success = result { lastScreenText = request.text }
+                if case .success = result { screen.lastContent = request.content }
             }
             request.continuation.resume(returning: result)
         }
+    }
+
+    /// Sends an image: a reset of the remote's reception buffer (an empty write) when it may hold an
+    /// incomplete image, then the bitmap in order, one acknowledged write at a time. Stops at the first
+    /// refused write, at a disconnection, a maintenance session or a cancellation: the remote may keep an
+    /// incomplete buffer, which the next image's reset discards.
+    private func sendImage(_ image: XRCScreenImage, request: ScreenRequest, link: Link) async -> Result<Void, XRCError> {
+        let packetLength = min(max(backend.central.maximumWriteLength(on: link.id), 20), 512)
+        let needsReset = screenImageBufferDirty.contains(link.id)
+        let packets = ScreenImageCodec.packets(image.bitmap, packetLength: packetLength, reset: needsReset)
+        // Dirty until the last byte is acknowledged.
+        screenImageBufferDirty.insert(link.id)
+        let maintenanceWrites = maintenanceImageWrites
+        screenInFlight = (request.id, false)
+        screen.transfer = XRCScreenImageTransfer(id: request.id, image: image, acknowledgedByteCount: 0,
+                                                 packetLength: packetLength, writeCount: packets.count,
+                                                 startedAt: backend.clock.now)
+        defer {
+            if screenInFlight?.id == request.id { screenInFlight = nil }
+            if screen.transfer?.id == request.id { screen.transfer = nil }
+            // The completed image, or an incomplete buffer: identify() mustn't clear either.
+            screenWrites += 1
+        }
+        for (index, packet) in packets.enumerated() {
+            if index > 0 {
+                guard request.epoch == epoch, link.id == self.link?.id else { return .failure(.notConnected) }
+                if maintenance?.isOpen == true { return .failure(.busy) }
+                if screenInFlight?.isCancelled == true { return .failure(.cancelled) }
+            }
+            do {
+                try await backend.central.write(packet, to: GATT.screenImage, on: link.id)
+            } catch {
+                return .failure(error)
+            }
+            if request.epoch == epoch { screen.transfer?.acknowledgedByteCount += packet.count }
+        }
+        guard request.epoch == epoch else { return .failure(.notConnected) }
+        if maintenanceImageWrites == maintenanceWrites { screenImageBufferDirty.remove(link.id) }
+        return .success(())
     }
 
     /// No screen text is written before `duration` from now (or later, if already so).
@@ -520,6 +599,9 @@ public final class XRCRemote {
         screenPumpToken = nil
         screenNextWrite = nil
         lastScreenText = nil
+        screen.pending = nil
+        screen.transfer = nil
+        screenInFlight = nil
         if let pending = screenPending {
             screenPending = nil
             pending.continuation.resume(returning: .failure(.notConnected))

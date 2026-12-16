@@ -71,6 +71,39 @@ final class SimulatedRemote {
     var finishesVibrationsAutomatically = false
     /// Called after each accepted write, with its attribute.
     var afterWrite: ((UUID) -> Void)?
+    /// The longest write in one packet (ATT MTU − 3): 182 with the 185-byte MTU iOS usually negotiates.
+    var maximumWriteLength = 182
+    /// Screen Image as firmware 2.1.1+ receives it (`BLE.cpp`, `ScreenImageCallbacks::onWrite`): a 1024-byte
+    /// buffer filled at an offset; an empty write resets the offset; a write that would overflow is dropped
+    /// and resets it; a full buffer is queued for drawing and the offset starts over; a disconnection resets
+    /// it. Nothing is notified.
+    private(set) var imageBuffer = [UInt8](repeating: 0, count: 1024)
+    private(set) var imageOffset = 0
+    /// Every write to Screen Image, in order.
+    private(set) var imageWrites: [Data] = []
+    /// The complete images the firmware queued for drawing, in order.
+    private(set) var drawnImages: [Data] = []
+    /// Every write to Screen Text, in order.
+    private(set) var screenTextWrites: [Data] = []
+    /// Writes to these attributes wait for ``releaseHeldWrite()`` before the remote receives them.
+    var holdsWrites: Set<UUID> = []
+    private var heldWrites: [CheckedContinuation<Void, Never>] = []
+    /// The writes waiting for ``releaseHeldWrite()``.
+    var heldWriteCount: Int { heldWrites.count }
+    func hold() async { await withCheckedContinuation { heldWrites.append($0) } }
+    /// Lets the oldest held write reach the remote (or fail, if the connection ended meanwhile).
+    func releaseHeldWrite() {
+        guard !heldWrites.isEmpty else { return }
+        heldWrites.removeFirst().resume()
+    }
+    /// Another app keeps its own connection: when the iPhone app cancels its connection, the radio link
+    /// stays up and the remote sees no disconnection.
+    var linkHeldByAnotherApp = false
+    /// Called when the connection with this remote ends.
+    func connectionEnded(cancelledByApp: Bool = false) {
+        if cancelledByApp && linkHeldByAnotherApp { return }
+        imageOffset = 0
+    }
     /// Notifications sent by `afterWrite` reach the app before the write returns (Core Bluetooth can deliver
     /// a notification before the write response).
     var notifiesBeforeWriteReturns = false
@@ -249,6 +282,22 @@ final class SimulatedRemote {
             hapticCommands.append(.play)
             playedSequences.append(storedSequence)
             startVibration()
+        case GATT.screenText:
+            screenTextWrites.append(data)
+        case GATT.screenImage:
+            imageWrites.append(data)
+            if data.isEmpty {
+                imageOffset = 0
+            } else if imageOffset + data.count <= imageBuffer.count {
+                for (index, byte) in data.enumerated() { imageBuffer[imageOffset + index] = byte }
+                imageOffset += data.count
+                if imageOffset >= imageBuffer.count {
+                    drawnImages.append(Data(imageBuffer))
+                    imageOffset = 0
+                }
+            } else {
+                imageOffset = 0
+            }
         default:
             break
         }
@@ -397,8 +446,13 @@ final class SimulatedCentral: XRCCentral {
         pendingConnections.remove(id)
         if connected.remove(id) != nil {
             notifying[id] = nil
+            world.remotes[id]?.connectionEnded(cancelledByApp: true)
             deliver(.disconnected(id: id))
         }
+    }
+
+    func maximumWriteLength(on id: UUID) -> Int {
+        world.remotes[id]?.maximumWriteLength ?? 20
     }
 
     func read(_ attribute: UUID, on id: UUID) async throws(XRCError) -> Data {
@@ -424,6 +478,10 @@ final class SimulatedCentral: XRCCentral {
         let remote = try live(id)
         guard remote.attributes.contains(attribute) else { throw .communicationFailed("attribute not found") }
         await Task.yield()
+        if remote.holdsWrites.contains(attribute) {
+            await remote.hold()
+            _ = try live(id)
+        }
         if let error = remote.nextWriteError {
             remote.nextWriteError = nil
             throw error
@@ -473,6 +531,7 @@ final class SimulatedCentral: XRCCentral {
 
     func remoteLeft(_ remote: SimulatedRemote) {
         if connected.remove(remote.id) != nil {
+            remote.connectionEnded()
             notifying[remote.id] = nil
             // Supervision timeout: the connection request is not renewed automatically.
             deliver(.disconnected(id: remote.id))

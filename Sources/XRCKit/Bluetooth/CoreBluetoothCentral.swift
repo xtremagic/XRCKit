@@ -113,6 +113,11 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
         }
     }
 
+    func maximumWriteLength(on id: UUID) -> Int {
+        // The length that fits in one packet, so that acknowledged writes never become long (prepared) writes.
+        peripherals[id]?.maximumWriteValueLength(for: .withoutResponse) ?? 20
+    }
+
     func setNotifications(_ enabled: Bool, for attribute: UUID, on id: UUID) async throws(XRCError) {
         let characteristic = try characteristic(attribute, on: id)
         if characteristic.isNotifying == enabled { return }

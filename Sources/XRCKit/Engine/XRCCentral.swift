@@ -16,6 +16,8 @@ package protocol XRCCentral: AnyObject {
     func cancelConnection(_ id: UUID)
     func read(_ attribute: UUID, on id: UUID) async throws(XRCError) -> Data
     func write(_ data: Data, to attribute: UUID, on id: UUID) async throws(XRCError)
+    /// The longest value one write can carry in a single Bluetooth packet on this connection (ATT MTU − 3).
+    func maximumWriteLength(on id: UUID) -> Int
     func setNotifications(_ enabled: Bool, for attribute: UUID, on id: UUID) async throws(XRCError)
 }
 

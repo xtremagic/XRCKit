@@ -148,7 +148,9 @@ struct LegacyInputTests {
                 remote.press()
             }
         }
-        // 41 changes, 32 kept: the last one, a press, decides the state.
+        // 41 changes, 32 kept: the last one, a press, decides the state. Delivering 32 events takes more
+        // turns of the main actor than `connected()` waits when other tests run alongside.
+        await h.settle(400)
         #expect(h.remote.isButtonPressed == true)
         #expect(recorder.events.last == .buttonPressed)
     }

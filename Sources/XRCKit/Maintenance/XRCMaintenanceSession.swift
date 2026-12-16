@@ -89,7 +89,11 @@ public final class XRCMaintenanceSession {
         if characteristic == GATT.playHaptic, data.first == 0x01, !wroteCheckedSequence {
             throw .invalidArgument("write a haptic sequence in this session before playing it")
         }
-        if characteristic == GATT.screenText {
+        if characteristic == GATT.screenImage {
+            remote.screenImageBufferDirty.insert(id)
+            remote.maintenanceImageWrites += 1
+        }
+        if characteristic == GATT.screenText || characteristic == GATT.screenImage {
             remote.screenWrites += 1
             remote.lastScreenText = nil
         }

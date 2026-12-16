@@ -280,6 +280,28 @@ enum ScreenTextCodec {
     static let blank = Data([0x20])
 }
 
+/// Screen Image (firmware 2.1.1 and later, unchanged in protocol 2.2): a 1024-byte XBM bitmap written in
+/// pieces. The remote appends each write to a 1024-byte buffer and draws the image once the buffer is full,
+/// then starts over. An empty write starts over at once; so does a disconnection. A write that would overflow
+/// the buffer is dropped and starts over, without an error. Nothing is notified, drawn or not.
+enum ScreenImageCodec {
+    /// The empty write that discards an incomplete buffer.
+    static let reset = Data()
+
+    /// The writes for one image: the reset if asked, then the bitmap in order, `packetLength` bytes at most.
+    static func packets(_ bitmap: Data, packetLength: Int, reset: Bool) -> [Data] {
+        precondition(packetLength > 0)
+        var packets: [Data] = reset ? [Self.reset] : []
+        var start = bitmap.startIndex
+        while start < bitmap.endIndex {
+            let end = min(start + packetLength, bitmap.endIndex)
+            packets.append(bitmap.subdata(in: start..<end))
+            start = end
+        }
+        return packets
+    }
+}
+
 extension UInt32 {
     init(littleEndian bytes: [UInt8], at offset: Int) {
         self = UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8 | UInt32(bytes[offset + 2]) << 16

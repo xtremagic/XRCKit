@@ -1,7 +1,7 @@
 # ``XRCKit``
 
 Use an XRC Bluetooth LE remote in your app: choose it, stay connected, receive button presses, make it
-vibrate, write on its screen and follow its motion.
+vibrate, show texts and images on its screen and follow its motion.
 
 ## Overview
 
@@ -74,8 +74,14 @@ what the connected remote offers; a feature it lacks is refused with ``XRCError/
 ### Screen
 
 - <doc:UsingTheScreen>
+- <doc:UsingScreenImages>
+- ``XRCScreen``
 - ``XRCScreenText``
 - ``XRCCardSuit``
+- ``XRCScreenImage``
+- ``XRCScreenImageSource``
+- ``XRCScreenImageTransfer``
+- ``XRCScreenContent``
 
 ### Motion
 
