@@ -1,7 +1,8 @@
 # XRCKit
 
 XRCKit is a Swift package for using an **XRC** Bluetooth LE remote in an iOS app: let the user choose
-their remote, stay connected to it, receive its button presses, and make it vibrate.
+their remote, stay connected to it, receive its button presses, make it vibrate, write on its screen and
+follow its motion.
 
 > **Status: early development (unreleased).** The API may change before 1.0. XRCKit works with remotes
 > running firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements
@@ -20,6 +21,8 @@ their remote, stay connected to it, receive its button presses, and make it vibr
 - Simple vibration (three strengths, 20 ms to 2 s) and identification of the remote in use.
 - Short texts and card suits on the remote's screen, checked before sending, with honest status: the
   remote never reports what its screen shows; an explicit conversion for text typed by users.
+- Accelerometer and gyroscope readings in physical units and in the remote's axes, and the remote's tilt
+  (face up, face down, on a side…) with hysteresis; sensors subscribed only while a stream needs them.
 - Works with firmware 2.1.x and the 2.2 protocol: firmware version, capabilities, and honest limits for
   older firmware (no made-up time, sequence number or state).
 - Several remotes at once, one `XRCRemote` each.
@@ -94,6 +97,7 @@ Choosing a remote depends on the selection mode; see
 - [Choosing a remote](Sources/XRCKit/XRCKit.docc/ChoosingARemote.md): the two selection modes.
 - [Events and timing](Sources/XRCKit/XRCKit.docc/EventsAndTiming.md): what event streams guarantee.
 - [Using the screen](Sources/XRCKit/XRCKit.docc/UsingTheScreen.md): texts, card suits, fast updates.
+- [Using motion](Sources/XRCKit/XRCKit.docc/UsingMotion.md): axes, units, rate, orientation, energy.
 - [Firmware compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md): supported firmware and
   their guarantees.
 - The API reference is a DocC catalog: in Xcode, choose **Product > Build Documentation**.

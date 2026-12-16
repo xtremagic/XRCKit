@@ -187,3 +187,34 @@ extension UInt32 {
         [UInt8(self & 0xFF), UInt8(self >> 8 & 0xFF), UInt8(self >> 16 & 0xFF), UInt8(self >> 24)]
     }
 }
+
+/// Accelerometer and Gyroscope notifications (firmware 2.1.x, unchanged in protocol 2.2): X, Y, Z as
+/// IEEE 754 Float32, little-endian, 12 bytes, in the sensor chip's axes. Firmware 2.1.x converts the chip's
+/// readings itself: acceleration in g, rotation rate in degrees per second.
+enum MotionCodec {
+    static let byteCount = 12
+
+    /// The three values, or nil for a value of another size or with a non-finite number.
+    static func decode(_ data: Data) -> XRCMotionVector? {
+        guard data.count == byteCount else { return nil }
+        let bytes = [UInt8](data)
+        func float(at offset: Int) -> Double {
+            let bits = UInt32(bytes[offset]) | UInt32(bytes[offset + 1]) << 8
+                | UInt32(bytes[offset + 2]) << 16 | UInt32(bytes[offset + 3]) << 24
+            return Double(Float(bitPattern: bits))
+        }
+        let vector = XRCMotionVector(x: float(at: 0), y: float(at: 4), z: float(at: 8))
+        guard vector.x.isFinite, vector.y.isFinite, vector.z.isFinite else { return nil }
+        return vector
+    }
+
+    /// The bytes a remote sends for `vector` (simulated remotes).
+    static func encode(_ vector: XRCMotionVector) -> Data {
+        var data = Data(capacity: byteCount)
+        for value in [vector.x, vector.y, vector.z] {
+            let bits = Float(value).bitPattern
+            data.append(contentsOf: [UInt8(bits & 0xFF), UInt8(bits >> 8 & 0xFF), UInt8(bits >> 16 & 0xFF), UInt8(bits >> 24)])
+        }
+        return data
+    }
+}

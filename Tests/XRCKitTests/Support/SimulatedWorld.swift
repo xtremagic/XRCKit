@@ -46,6 +46,8 @@ final class SimulatedRemote {
     func failWrites(to attribute: UUID, with error: XRCError) { writeErrors[attribute] = error }
     /// Number of upcoming reads that fail.
     var failingReads = 0
+    /// Errors returned when notifications of an attribute are turned on or off, until removed.
+    var notificationErrors: [UUID: XRCError] = [:]
     /// Called after the input state has been read for a central (Input State or Event), before the read
     /// completes.
     var afterInputStateRead: (() -> Void)?
@@ -269,6 +271,8 @@ final class SimulatedCentral: XRCCentral {
     private(set) var connected: Set<UUID> = []
     private(set) var notifying: [UUID: Set<UUID>] = [:]
     private(set) var writes: [(id: UUID, attribute: UUID, data: Data)] = []
+    /// Notification changes that reached the remote (requests for the current state aren't sent).
+    private(set) var notificationRequests: [(id: UUID, attribute: UUID, enabled: Bool)] = []
     /// Highest number of simultaneous connections seen.
     private(set) var maximumConnections = 0
     private var isActive = false
@@ -365,7 +369,11 @@ final class SimulatedCentral: XRCCentral {
         _ = try live(id)
         // Like Core Bluetooth's central: nothing to do if the state is already the requested one.
         if (notifying[id]?.contains(attribute) == true) == enabled { return }
+        let remote = try live(id)
         await Task.yield()
+        guard connected.contains(id) else { throw .notConnected }
+        if let error = remote.notificationErrors[attribute] { throw error }
+        notificationRequests.append((id, attribute, enabled))
         if enabled { notifying[id, default: []].insert(attribute) } else { notifying[id]?.remove(attribute) }
     }
 

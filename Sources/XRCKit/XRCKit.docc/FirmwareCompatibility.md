@@ -47,6 +47,8 @@ guarantees below, and that firmware accepts unsigned firmware updates.
 | ``XRCRemote/identify()`` | Yes: name on screen, three pulses | Yes, the same way |
 | Screen text (``XRCRemote/showText(_:)``) | Yes; drawn after a vibration ends; a flooded remote can drop a command without reporting it | Yes |
 | What the screen shows | Never reported | Never reported |
+| Accelerometer and gyroscope (``XRCRemote/motion``) | Yes, about 20 readings per second, irregular, timed on reception | Yes, when the remote declares them in its capabilities |
+| Turning the motion chip off | No: it keeps measuring for taps; switching a sensor off stops its readings and notifications | The same |
 
 XRCKit never makes up what a firmware doesn't report: no time, no sequence number, no initial state.
 

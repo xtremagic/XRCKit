@@ -39,6 +39,13 @@ All notable changes to XRCKit are documented here. The format follows
 - `XRCScreenText(converting:)`: an explicit conversion of user text to what the screen can show (accents
   removed, typographic quotes, dashes and ellipses replaced, outlined suits turned into suits), checked
   after conversion. The strict initializers are unchanged and never alter a text.
+- Motion, under `remote.motion` (`XRCMotion`): accelerometer readings in g and gyroscope readings in
+  degrees per second, in the remote's axes (`XRCMotionSample`, `XRCMotionVector`), through
+  `accelerations()` and `rotationRates()`; the orientation computed from gravity (`XRCOrientation`: face
+  up, face down, upright, upside down, left or right side up, undetermined; pitch, roll, stillness),
+  through `orientationChanges()`, with hysteresis and a minimum duration set by `XRCOrientationSettings`
+  (provisional defaults); `XRCSensorState` and the rate actually received. A sensor is subscribed only
+  while a stream needs it, with one Bluetooth subscription shared by all streams.
 - `Examples/XRCDemo`, an iOS example app that uses XRCKit's public API only.
 - A maintenance channel for the official XRC app (`@_spi(XRCMaintenance)`, not part of the API).
 

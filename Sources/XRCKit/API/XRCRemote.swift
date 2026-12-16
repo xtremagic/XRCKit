@@ -42,6 +42,9 @@ public final class XRCRemote {
     public internal(set) var lastScreenText: XRCScreenText?
     /// Why and when the latest connection ended; `nil` if no connection has ended yet.
     public private(set) var lastDisconnection: XRCDisconnection?
+    /// The remote's accelerometer and gyroscope, and the orientation XRCKit computes from them. Nothing is
+    /// measured until a stream asks: see <doc:UsingMotion>.
+    public let motion = XRCMotion()
 
     // MARK: Private state
 
@@ -138,6 +141,7 @@ public final class XRCRemote {
         self.log = configuration.isLoggingEnabled ? Logger(subsystem: "XRCKit", category: "remote") : nil
         self.selection = backend.store.selection
         self.connectionState = selection == nil ? .noSelection : .idle
+        motion.remote = self
         backend.central.onEvent = { [weak self] event in self?.handle(event) }
         backend.picker?.onKnownRemotes = { [weak self] known in self?.reconcile(known) }
         backend.picker?.onRemoval = { [weak self] id in self?.removedOutsideApp(id) }
@@ -517,8 +521,12 @@ public final class XRCRemote {
         return link
     }
 
-    /// Attributes whose notifications the engine itself uses.
-    var engineAttributes: Set<UUID> { [GATT.event, GATT.inputEvents] }
+    /// Attributes whose notifications the engine itself uses: inputs, and the sensors motion streams need.
+    var engineAttributes: Set<UUID> { motion.activeAttributes.union([GATT.event, GATT.inputEvents]) }
+
+    func logMotion(_ message: String) {
+        log?.notice("\(message, privacy: .public)")
+    }
 
     // MARK: Connection management
 
@@ -618,6 +626,7 @@ public final class XRCRemote {
         maintenance = nil
         hub.connectionEnded()
         endScreenRequests()
+        motion.connectionEnded()
     }
 
     // MARK: Bluetooth events
@@ -709,6 +718,7 @@ public final class XRCRemote {
         resumeWaiters(.success(()))
         // Records notified while preparing: those newer than the state just read are real events.
         for item in pending { inputReported(item.attribute, value: item.value, receivedAt: item.receivedAt) }
+        motion.connectionReady()
     }
 
     private func disconnected(_ id: UUID) {
@@ -729,14 +739,18 @@ public final class XRCRemote {
             // While preparing, keep input notifications; they are applied once the initial state is known.
             // Beyond the limit, the oldest are dropped: the newest carry the current levels, and protocol 2.2
             // counts the dropped ones as missed.
-            if engineAttributes.contains(attribute) {
+            if attribute == GATT.event || attribute == GATT.inputEvents {
                 if current.pending.count >= Self.pendingLimit { current.pending.removeFirst() }
                 current.pending.append((attribute, value, receivedAt))
                 link = current
             }
             return
         }
-        inputReported(attribute, value: value, receivedAt: receivedAt)
+        if attribute == GATT.accelerometer || attribute == GATT.gyroscope {
+            motion.received(value, from: attribute, at: receivedAt)
+        } else {
+            inputReported(attribute, value: value, receivedAt: receivedAt)
+        }
         maintenance?.deliver(value, from: attribute)
     }
 

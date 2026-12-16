@@ -74,6 +74,47 @@ public enum PublicUsage {
         try? XRCScreenText(converting: userInput)
     }
 
+    /// A position from a client's point of view: the enum may gain cases.
+    public static func label(for position: XRCOrientation.Position) -> String {
+        switch position {
+        case .faceUp: "Face up"
+        case .faceDown: "Face down"
+        case .leftSideUp, .rightSideUp: "On its side"
+        case .upright, .upsideDown, .undetermined: "Other"
+        @unknown default: position.description
+        }
+    }
+
+    public static func label(for state: XRCSensorState) -> String {
+        switch state {
+        case .on: "On"
+        case .unsupported: "Not available"
+        case .failed(let error): message(for: error)
+        default: state.description
+        }
+    }
+
+    /// Waits for the remote to be turned face down, then stops the accelerometer by ending the stream.
+    public static func waitForFaceDown(on remote: XRCRemote) async {
+        remote.motion.orientationSettings.minimumDuration = .milliseconds(300)
+        for await orientation in remote.motion.orientationChanges()
+        where orientation.position == .faceDown && orientation.isStill {
+            return
+        }
+    }
+
+    /// Raw readings, in g, in the remote's axes.
+    public static func strongestShake(on remote: XRCRemote, readings: Int) async -> Double {
+        var strongest = 0.0
+        var count = 0
+        for await sample in remote.motion.accelerations() {
+            strongest = max(strongest, sample.value.magnitude)
+            count += 1
+            if count == readings { break }
+        }
+        return strongest
+    }
+
     public static func makeRemote() -> XRCRemote {
         var configuration = XRCConfiguration()
         configuration.selectionMode = .coreBluetooth

@@ -116,6 +116,9 @@ public final class XRCMaintenanceSession {
 
     // MARK: Engine side
 
+    /// Whether the open session turned on the notifications of `attribute`.
+    func uses(_ attribute: UUID) -> Bool { isOpen && enabled.contains(attribute) }
+
     /// Called by the remote for every notification of the connection.
     func deliver(_ value: Data, from attribute: UUID) {
         guard isOpen, let targets = streams[attribute] else { return }
