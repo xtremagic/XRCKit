@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @_spi(XRCMaintenance) @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Haptics")
@@ -157,7 +158,7 @@ struct HapticsTests {
         #expect(h.remote.haptics.lastPlayback?.id == playback.id)
         #expect(h.remote.haptics.lastPlayback?.end == .reported)
         // The same for identify(): its last report arrives before its last pulse is recorded.
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         #expect(!h.remote.isVibrating)
         #expect(h.remote.haptics.lastPlayback?.pattern == nil)
         #expect(h.remote.haptics.lastPlayback?.end == .reported)
@@ -262,7 +263,7 @@ struct HapticsTests {
         try await h.remote.haptics.play(.success)
         await #expect(throws: XRCError.busy) { try await h.remote.vibrate() }
         await #expect(throws: XRCError.busy) { try await h.remote.haptics.play(.confirmation) }
-        await #expect(throws: XRCError.busy) { try await h.remote.identify() }
+        await #expect(throws: XRCError.busy) { try await h.run { try await h.remote.identify() } }
         #expect(a.hapticCommands.count == 2)
         a.finishVibration()
         await h.settle()
@@ -317,7 +318,7 @@ struct HapticsTests {
     @Test("identify() is a playback: three pulses, three end reports")
     func identify() async throws {
         let (h, a) = try await connected(.legacy212)
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         #expect(h.remote.isVibrating)
         let playback = try #require(h.remote.haptics.current)
         #expect(playback.pattern == nil)
@@ -333,7 +334,7 @@ struct HapticsTests {
         #expect(a.hapticCommands.count == 3)
         await #expect(throws: XRCError.busy) {
             try await h.remote.haptics.play(.confirmation)
-            try await h.remote.identify()
+            try await h.run { try await h.remote.identify() }
         }
     }
 

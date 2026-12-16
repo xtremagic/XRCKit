@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 /// The orientation computed from accelerometer readings, without Bluetooth: readings every 50 ms, as with
 /// firmware 2.1.x, in the remote's axes.

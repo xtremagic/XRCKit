@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Lifecycle and Bluetooth availability")

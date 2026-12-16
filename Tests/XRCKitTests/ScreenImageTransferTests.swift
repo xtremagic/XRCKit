@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @_spi(XRCMaintenance) @testable import XRCKit
+@testable import XRCKitTesting
 
 /// Images sent to a simulated remote whose Screen Image characteristic behaves like firmware 2.1.2's
 /// (`SimulatedRemote.imageBuffer`): what reaches the remote, in which writes, and what it would draw.
@@ -356,12 +357,11 @@ struct ScreenImageTransferTests {
         a.holdsWrites = [GATT.screenImage]
         let sending = show(Self.pattern, on: h.remote)
         await h.settle()
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         while a.heldWriteCount > 0 { a.releaseHeldWrite(); await h.settle() }
         #expect(await sending.value == nil)
         #expect(a.drawnImages == [Self.pattern.bitmap])
-        try await Task.sleep(for: .milliseconds(300))
-        await h.settle()
+        await h.advance(.milliseconds(300))
         #expect(a.screenTextWrites == [Data("XRC-0001".utf8)])
         #expect(h.remote.screen.lastContent == .image(Self.pattern))
     }
@@ -369,7 +369,7 @@ struct ScreenImageTransferTests {
     @Test("A remote released during a transfer: the call ends, nothing leaks")
     func release() async throws {
         var h: Harness? = try await connected().0
-        let a = try #require(h!.world.remotes.values.first)
+        let a = try #require(h!.world.remotes.first)
         a.holdsWrites = [GATT.screenImage]
         let sending = show(Self.pattern, on: h!.remote)
         await h!.settle()

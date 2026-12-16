@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 /// The arbiter alone: reception times chosen by the test, no timer.
 @Suite("Tap arbiter")
@@ -163,7 +164,7 @@ struct TapModeTests {
         let recorder = EventRecorder(h.remote.events())
         await h.settle()
         a.tap()
-        a.doubleTap()
+        a.notifyDoubleTap()
         await h.settle()
         #expect(recorder.events == [.doubleTap])
         a.tap()
@@ -180,7 +181,7 @@ struct TapModeTests {
         let recorder = EventRecorder(h.remote.events(taps: .immediate))
         await h.settle()
         a.tap()
-        a.doubleTap()
+        a.notifyDoubleTap()
         await h.settle()
         #expect(recorder.events == [.tap, .doubleTap])
     }
@@ -199,7 +200,7 @@ struct TapModeTests {
         #expect(h.remote.hub.heldTapCount == 2)
         exclusive.cancel()   // one exclusive stream ends while its tap is held
         await h.settle()
-        a.doubleTap()
+        a.notifyDoubleTap()
         await h.settle()
         #expect(immediate.events == [.tap, .doubleTap])
         #expect(other.events == [.doubleTap])
@@ -221,7 +222,7 @@ struct TapModeTests {
         await first.settle()
         left.tap()
         right.tap()
-        right.doubleTap()
+        right.notifyDoubleTap()
         await first.settle()
         #expect(leftEvents.events.isEmpty)
         #expect(rightEvents.events == [.doubleTap])
@@ -266,7 +267,7 @@ struct TapModeTests {
         await h.settle()
         a.tap()
         await h.advance(.milliseconds(150))
-        a.doubleTap()
+        a.notifyDoubleTap()
         await h.advance(.milliseconds(150))
         a.tap()
         await h.advance(.milliseconds(355))
@@ -386,7 +387,7 @@ struct TapModeTests {
         let recorder = EventRecorder(h.remote.events())
         await h.settle()
         a.tap()
-        a.doubleTap()
+        a.notifyDoubleTap()
         await h.settle()
         #expect(recorder.events == [.doubleTap])
         #expect(recorder.received.first?.sequence?.number == 2)

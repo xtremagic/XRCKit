@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Connection, disconnection and reconnection")
@@ -19,8 +20,7 @@ struct ConnectionTests {
         // The remote keeps advertising and comes and goes: XRCKit stays disconnected.
         a.leaveRange()
         a.returnToRange()
-        try? await Task.sleep(for: .milliseconds(30))
-        await h.settle()
+        await h.advance(.milliseconds(30))
         #expect(h.central.connected.isEmpty)
         #expect(h.central.connectRequests.count == 1)
         h.remote.start()
@@ -131,7 +131,7 @@ struct ConnectionTests {
         let h = Harness(world: world, store: MemoryStore(XRCRemoteIdentity(a)))
         await #expect(throws: XRCError.notConnected) { try await h.remote.waitUntilConnected(timeout: .seconds(1)) }
         h.remote.start()
-        await #expect(throws: XRCError.timedOut) { try await h.remote.waitUntilConnected(timeout: .milliseconds(30)) }
+        await #expect(throws: XRCError.timedOut) { try await h.run { try await h.remote.waitUntilConnected(timeout: .milliseconds(30)) } }
     }
 
     @Test("Cancelling the waiting task ends the wait")
@@ -191,7 +191,9 @@ struct ConnectionTests {
         await h.settle()
         try await h.remote.select(XRCNearbyRemote(id: a.id, name: a.name, isButtonHeld: false, signalStrength: -50))
         #expect(h.remote.connectionState == .connecting)
-        try await Task.sleep(for: .milliseconds(120))
+        await h.advance(.milliseconds(49))
+        #expect(h.remote.connectionState == .connecting)
+        await h.advance(.milliseconds(1))
         #expect(h.remote.connectionState == .waitingForRemote)
     }
 }

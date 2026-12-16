@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 /// Firmware 2.1.x inputs: no numbering, no timestamp, levels that start from 0 at boot, tap pulses.
 @MainActor
@@ -85,25 +86,38 @@ struct LegacyInputTests {
         let (h, a, recorder) = try await connected { $0.magnetAtBoot() }
         a.tap()
         a.tap()
-        a.doubleTap()
+        a.notifyDoubleTap()
         await h.settle()
         #expect(recorder.events == [.tap, .tap, .doubleTap])
         #expect(h.remote.isMagnetDetected == nil)
         #expect(h.remote.isButtonPressed == nil)
     }
 
-    @Test("Inputs held back by a vibration arrive late, in order, without invented events")
+    @Test("During a vibration taps are lost and a changed input is reported once, at its end, as it is then")
     func blockedDuringVibration() async throws {
         let (h, a, recorder) = try await connected()
         try await h.remote.vibrate(.long)
         a.press()
         a.release()
         a.press()
+        a.tap()
         await h.settle()
         #expect(recorder.events.isEmpty)
         a.finishVibration()
         await h.settle()
-        #expect(recorder.events == [.buttonPressed, .buttonReleased, .buttonPressed])
+        #expect(recorder.events == [.buttonPressed])
+    }
+
+    @Test("A click during a vibration is lost: the button is up again when the firmware looks")
+    func clickDuringVibration() async throws {
+        let (h, a, recorder) = try await connected()
+        try await h.remote.vibrate(.long)
+        a.press()
+        a.release()
+        a.finishVibration()
+        await h.settle()
+        #expect(recorder.events.isEmpty)
+        #expect(h.remote.isButtonPressed == nil)
     }
 
     @Test("No replay after reconnection; the state read shows what changed meanwhile")
@@ -190,7 +204,7 @@ struct NumberedInputTests {
         #expect(h.remote.isMagnetDetected == false)
         a.setMagnet(true)
         a.tap()
-        a.doubleTap()
+        a.notifyDoubleTap()
         a.setMagnet(false)
         await h.settle()
         #expect(recorder.events == [.magnetDetected, .tap, .doubleTap, .magnetRemoved])
@@ -267,7 +281,7 @@ struct NumberedInputTests {
             h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents,
                                            value: InputEventRecord(kind: .tap, state: true, sequence: 2, bootID: a.bootID).data(),
                                            receivedAt: h.world.clock.now))
-            a.doubleTap()   // sequence 3
+            a.notifyDoubleTap()   // sequence 3
         }
         try await h.select(a)
         #expect(recorder.events == [.doubleTap])

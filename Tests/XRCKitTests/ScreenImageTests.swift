@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 /// Test pictures built byte by byte, independently of XRCKit's converter.
 enum TestPicture {

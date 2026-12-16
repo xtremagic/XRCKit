@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @_spi(XRCMaintenance) @testable import XRCKit
+@testable import XRCKitTesting
 
 /// Motion streams on simulated remotes: one Bluetooth subscription per sensor, on demand.
 @MainActor

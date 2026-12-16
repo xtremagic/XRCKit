@@ -11,9 +11,12 @@ let package = Package(
     ],
     products: [
         .library(name: "XRCKit", targets: ["XRCKit"]),
+        .library(name: "XRCKitTesting", targets: ["XRCKitTesting"]),
     ],
     targets: [
         .target(name: "XRCKit"),
-        .testTarget(name: "XRCKitTests", dependencies: ["XRCKit"]),
+        // Virtual remotes for tests, previews and demos. Depends on XRCKit; XRCKit never depends on it.
+        .target(name: "XRCKitTesting", dependencies: ["XRCKit"]),
+        .testTarget(name: "XRCKitTests", dependencies: ["XRCKit", "XRCKitTesting"]),
     ]
 )

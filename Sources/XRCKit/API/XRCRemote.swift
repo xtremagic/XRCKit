@@ -256,8 +256,9 @@ public final class XRCRemote {
                     return
                 }
                 waiters[id] = continuation
+                let clock = backend.clock
                 waiterTimeouts[id] = Task { [weak self] in
-                    try? await Task.sleep(for: timeout)
+                    try? await clock.sleep(for: timeout)
                     guard !Task.isCancelled else { return }
                     self?.resumeWaiter(id, with: .failure(.timedOut))
                 }
@@ -298,14 +299,15 @@ public final class XRCRemote {
         }
         endNearbySession()
         activateIfNeeded()
-        let session = NearbySession(continuation: continuation)
+        let session = NearbySession(continuation: continuation, clock: backend.clock)
         nearby = session
         continuation.onTermination = { [weak self] _ in
             Task { @MainActor in self?.endNearbySession(session) }
         }
+        let clock = backend.clock
         session.pruning = Task { [weak self, session] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+                try? await clock.sleep(for: .seconds(1))
                 guard let self else {
                     // The remote is gone: end the stream instead of leaving its consumer waiting.
                     session.continuation.finish()
@@ -394,7 +396,7 @@ public final class XRCRemote {
                                                  + (haptics.capabilities.finalPulse ?? .zero))
         for index in 0..<3 {
             if index > 0 {
-                do { try await Task.sleep(for: identifyPulseInterval) } catch { throw .cancelled }
+                do { try await backend.clock.sleep(for: identifyPulseInterval) } catch { throw .cancelled }
                 guard epoch == current.epoch else { throw .notConnected }
                 if maintenance?.isOpen == true { throw .busy }
             }
@@ -408,8 +410,9 @@ public final class XRCRemote {
 
     private func scheduleIdentifyClear(epoch token: Int, shown: Int) {
         let delay = identifyDisplayDuration
+        let clock = backend.clock
         Task { [weak self] in
-            try? await Task.sleep(for: delay)
+            try? await clock.sleep(for: delay)
             // Not during a vibration: firmware 2.1.x would handle the write only after it.
             let haptics = self?.haptics
             // A playback may start between the wake-up and this task's turn.
@@ -688,8 +691,9 @@ public final class XRCRemote {
         waitingTimer?.cancel()
         let token = epoch
         let grace = connectingGracePeriod
+        let clock = backend.clock
         waitingTimer = Task { [weak self] in
-            try? await Task.sleep(for: grace)
+            try? await clock.sleep(for: grace)
             guard !Task.isCancelled, let self, self.epoch == token, self.connectionState == .connecting else { return }
             self.connectionState = .waitingForRemote
         }
@@ -703,8 +707,9 @@ public final class XRCRemote {
         // An unexpected disconnection is retried at once; repeated failures back off up to 10 s.
         let delay: Duration = consecutiveFailures <= 1 ? .zero : .seconds(min(10, 1 << min(consecutiveFailures - 2, 4)))
         let token = epoch
+        let clock = backend.clock
         reconnectTask = Task { [weak self] in
-            if delay > .zero { try? await Task.sleep(for: delay) }
+            if delay > .zero { try? await clock.sleep(for: delay) }
             guard !Task.isCancelled, let self, self.epoch == token else { return }
             self.requestConnection(afterLoss: true)
         }
@@ -951,20 +956,23 @@ public final class XRCRemote {
 final class NearbySession {
     let continuation: AsyncStream<[XRCNearbyRemote]>.Continuation
     var pruning: Task<Void, Never>?
+    private let clock: any EventClock
     private var entries: [UUID: (remote: XRCNearbyRemote, seen: ContinuousClock.Instant)] = [:]
 
-    init(continuation: AsyncStream<[XRCNearbyRemote]>.Continuation) {
+    init(continuation: AsyncStream<[XRCNearbyRemote]>.Continuation, clock: any EventClock) {
         self.continuation = continuation
+        self.clock = clock
     }
 
     func update(_ remote: XRCNearbyRemote) {
-        entries[remote.id] = (remote, .now)
+        entries[remote.id] = (remote, clock.now)
         publish()
     }
 
     func prune(olderThan age: Duration) {
         let before = entries.count
-        entries = entries.filter { ContinuousClock.now - $0.value.seen <= age }
+        let now = clock.now
+        entries = entries.filter { now - $0.value.seen <= age }
         if entries.count != before { publish() }
     }
 

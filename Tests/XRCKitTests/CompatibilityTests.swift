@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Firmware compatibility")
@@ -91,7 +92,7 @@ struct CompatibilityTests {
         #expect(h.remote.device?.isUpdateRecommended == false)
         await #expect(throws: XRCError.incompatibleFirmware) { try await h.remote.vibrate() }
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: a.buttonRecord(true, sequence: 1),
-                                       receivedAt: .now))
+                                       receivedAt: h.world.now))
         await h.settle()
         #expect(recorder.events.isEmpty)
         #expect(h.remote.isButtonPressed == nil)

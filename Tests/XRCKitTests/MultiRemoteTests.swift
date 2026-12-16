@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Several remotes and disconnections")
@@ -100,7 +101,7 @@ struct MultiRemoteTests {
         try await h!.select(a)
         let stream = h!.remote.events()
         let reader = Task { var n = 0; for await _ in stream { n += 1 }; return n }
-        try await h!.remote.identify()
+        try await world.run { [weak remote = h!.remote] in try await remote?.identify() }
         weak let remote = h?.remote
         h = nil
         await world.settle()

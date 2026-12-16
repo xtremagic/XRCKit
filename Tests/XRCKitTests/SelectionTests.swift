@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Discovery and selection")
@@ -132,7 +133,7 @@ struct SelectionTests {
         #expect(h.remote.connectionState == .idle)
         h.remote.start()
         await h.settle()
-        try? await Task.sleep(for: .milliseconds(80))
+        await h.advance(.milliseconds(80))
         #expect(h.remote.connectionState == .waitingForRemote)
         #expect(Set(h.central.connectRequests) == [chosen.id])
         #expect(!h.central.connected.contains(other.id))

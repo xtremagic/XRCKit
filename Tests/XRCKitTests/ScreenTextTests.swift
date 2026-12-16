@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @_spi(XRCMaintenance) @testable import XRCKit
+@testable import XRCKitTesting
 
 /// Screen text values: what the remote can draw, checked without altering anything.
 @Suite("Screen text values")
@@ -256,10 +257,9 @@ struct ScreenCommandTests {
     func identify() async throws {
         let (h, a) = try await connected()
         a.finishesVibrationsAutomatically = true
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         #expect(h.remote.lastScreenText == (try XRCScreenText("XRC-0001")))
-        try await Task.sleep(for: .milliseconds(300))
-        await h.settle()
+        await h.advance(.milliseconds(300))
         #expect(screenWrites(h) == ["XRC-0001", " "])
         #expect(h.remote.lastScreenText == .blank)
     }
@@ -268,13 +268,12 @@ struct ScreenCommandTests {
     func textAfterIdentify() async throws {
         let (h, a) = try await connected()
         a.finishesVibrationsAutomatically = true
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         let text = show(try XRCScreenText("7♥"), on: h.remote)
-        try await Task.sleep(for: .milliseconds(300))   // identify's clear is due, a text is waiting
-        await h.advance(.milliseconds(500))             // the spacing and identify's three pulses
+        await h.advance(.milliseconds(300))   // identify's clear is due, a text is waiting
+        await h.advance(.milliseconds(500))   // the spacing and identify's three pulses
         #expect(await text.value == nil)
-        try await Task.sleep(for: .milliseconds(60))
-        await h.settle()
+        await h.advance(.milliseconds(60))
         #expect(screenWrites(h) == ["XRC-0001", "7{H}"])
         #expect(h.remote.lastScreenText == (try XRCScreenText("7♥")))
     }

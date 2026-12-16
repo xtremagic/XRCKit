@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Button events")
@@ -35,8 +36,8 @@ struct EventTests {
         a.press()
         await h.settle()
         let same = a.buttonRecord(true, sequence: a.sequence)
-        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: same, receivedAt: .now))
-        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: same, receivedAt: .now))
+        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: same, receivedAt: h.world.now))
+        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: same, receivedAt: h.world.now))
         await h.settle()
         #expect(recorder.events == [.buttonPressed])
     }
@@ -49,7 +50,7 @@ struct EventTests {
         a.press()
         await h.settle()
         let repeated = a.buttonRecord(true, sequence: a.sequence &+ 1)
-        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: repeated, receivedAt: .now))
+        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: repeated, receivedAt: h.world.now))
         await h.settle()
         #expect(recorder.events == [.buttonPressed])
     }
@@ -108,7 +109,7 @@ struct EventTests {
         let recorder = EventRecorder(h.remote.events())
         try await h.select(a)
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents,
-                                       value: a.buttonRecord(false, sequence: 2), receivedAt: .now))
+                                       value: a.buttonRecord(false, sequence: 2), receivedAt: h.world.now))
         await h.settle()
         #expect(h.remote.isButtonPressed == true)
         #expect(recorder.events.isEmpty)
@@ -154,9 +155,9 @@ struct EventTests {
         let h = Harness(world: world)
         let recorder = EventRecorder(h.remote.events())
         let pressed = a.buttonRecord(true, sequence: 9)
-        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: pressed, receivedAt: .now))
+        h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: pressed, receivedAt: h.world.now))
         try await h.select(a)
-        h.central.inject(.valueUpdated(id: b.id, attribute: GATT.inputEvents, value: pressed, receivedAt: .now))
+        h.central.inject(.valueUpdated(id: b.id, attribute: GATT.inputEvents, value: pressed, receivedAt: h.world.now))
         await h.settle()
         #expect(recorder.events.isEmpty)
         #expect(h.remote.isButtonPressed != true)
@@ -168,7 +169,7 @@ struct EventTests {
         let recorder = EventRecorder(h.remote.events())
         await h.settle()
         for bad in [Data(), Data([1]), Data([7, 1])] {
-            h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: bad, receivedAt: .now))
+            h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents, value: bad, receivedAt: h.world.now))
         }
         await h.settle()
         #expect(recorder.events.isEmpty)
@@ -211,7 +212,7 @@ struct EventTests {
         let strict = EventRecorder(h.remote.events())
         let lenient = EventRecorder(h.remote.events(maximumAge: nil))
         await h.settle()
-        let old = ContinuousClock.now - .seconds(2)
+        let old = h.world.now - .seconds(2)
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents,
                                        value: a.buttonRecord(true, sequence: 1), receivedAt: old))
         await h.settle()
@@ -228,11 +229,11 @@ struct EventTests {
         // Received 2 s before the consumer reads it, then a fresh one.
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents,
                                        value: a.buttonRecord(true, sequence: 1),
-                                       receivedAt: .now - .seconds(2)))
+                                       receivedAt: h.world.now - .seconds(2)))
         await h.settle()
         a.press()   // no change: already pressed
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents,
-                                       value: a.buttonRecord(false, sequence: 2), receivedAt: .now))
+                                       value: a.buttonRecord(false, sequence: 2), receivedAt: h.world.now))
         await h.settle()
         let reader = Task { () -> XRCEvent? in
             var iterator = stream.makeAsyncIterator()
@@ -295,7 +296,7 @@ struct EventTests {
         // Two changes are lost (release, press), then a release arrives.
         h.central.inject(.valueUpdated(id: a.id, attribute: GATT.inputEvents,
                                        value: a.buttonRecord(false, sequence: a.sequence &+ 3),
-                                       receivedAt: .now))
+                                       receivedAt: h.world.now))
         await h.settle()
         #expect(recorder.events == [.buttonPressed, .buttonReleased])
         #expect(recorder.received[0].sequence == XRCEventSequence(number: 1, missedBefore: 0))

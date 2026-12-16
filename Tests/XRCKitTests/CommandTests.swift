@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @_spi(XRCMaintenance) @testable import XRCKit
+@testable import XRCKitTesting
 
 @MainActor
 @Suite("Commands")
@@ -69,7 +70,7 @@ struct CommandTests {
         let a = world.add("XRC-0001")
         let h = Harness(world: world)
         await #expect(throws: XRCError.noSelection) { try await h.remote.vibrate() }
-        await #expect(throws: XRCError.noSelection) { try await h.remote.identify() }
+        await #expect(throws: XRCError.noSelection) { try await h.run { try await h.remote.identify() } }
         try await h.select(a)
         a.leaveRange()
         await h.settle()
@@ -84,7 +85,7 @@ struct CommandTests {
         await #expect(throws: XRCError.busy) { try await h.remote.vibrate() }
         #expect(!h.remote.isVibrating)
         a.nextWriteError = .communicationFailed("ATT error 14")
-        await #expect(throws: XRCError.communicationFailed("ATT error 14")) { try await h.remote.identify() }
+        await #expect(throws: XRCError.communicationFailed("ATT error 14")) { try await h.run { try await h.remote.identify() } }
         #expect(!h.remote.haptics.isBusy)
         try await h.remote.vibrate()
         #expect(h.remote.isVibrating)
@@ -95,11 +96,11 @@ struct CommandTests {
     func identify(firmware: SimulatedFirmware) async throws {
         let (h, a) = try await connected(firmware)
         a.finishesVibrationsAutomatically = true
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         let pulse = Data([0xC4])
         #expect(h.central.writes.map(\.attribute) == [GATT.screenText, GATT.freeHaptic, GATT.freeHaptic, GATT.freeHaptic])
         #expect(h.central.writes.map(\.data) == [Data("XRC-0001".utf8), pulse, pulse, pulse])
-        try await Task.sleep(for: .milliseconds(120))
+        await h.advance(.milliseconds(120))
         #expect(h.central.writes.last?.attribute == GATT.screenText)
         #expect(h.central.writes.last?.data == Data([0x20]))
     }
@@ -108,7 +109,7 @@ struct CommandTests {
     func identifyWithoutScreen() async throws {
         let (h, a) = try await connected(.v22(features: SimulatedFirmware.allFeatures & ~CapabilitiesRecord.screenText))
         a.finishesVibrationsAutomatically = true
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         #expect(h.central.writes.map(\.attribute) == [GATT.freeHaptic, GATT.freeHaptic, GATT.freeHaptic])
     }
 
@@ -117,13 +118,13 @@ struct CommandTests {
         let (h, a) = try await connected()
         a.finishesVibrationsAutomatically = true
         h.remote.identifyDisplayDuration = .milliseconds(150)
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         a.leaveRange()
         await h.settle()
         a.returnToRange()
         await h.settle()
         #expect(h.remote.connectionState == .connected)
-        try await Task.sleep(for: .milliseconds(300))
+        await h.advance(.milliseconds(300))
         #expect(h.central.writes.filter { $0.attribute == GATT.screenText }.count == 1)
     }
 
@@ -132,11 +133,11 @@ struct CommandTests {
         let (h, a) = try await connected()
         a.finishesVibrationsAutomatically = true
         h.remote.identifyDisplayDuration = .milliseconds(80)
-        try await h.remote.identify()
+        try await h.run { try await h.remote.identify() }
         let session = try await h.remote.beginMaintenanceSession()
         try await session.write(Data("7{H}".utf8), to: GATT.screenText)
         session.end()
-        try await Task.sleep(for: .milliseconds(200))
+        await h.advance(.milliseconds(200))
         #expect(h.central.writes.last?.data == Data("7{H}".utf8))
     }
 
@@ -144,8 +145,8 @@ struct CommandTests {
     func identifyClearsAfterFailure() async throws {
         let (h, a) = try await connected()
         a.failWrites(to: GATT.freeHaptic, with: .communicationFailed("ATT error 14"))
-        await #expect(throws: XRCError.communicationFailed("ATT error 14")) { try await h.remote.identify() }
-        try await Task.sleep(for: .milliseconds(120))
+        await #expect(throws: XRCError.communicationFailed("ATT error 14")) { try await h.run { try await h.remote.identify() } }
+        await h.advance(.milliseconds(120))
         #expect(h.central.writes.last?.attribute == GATT.screenText)
         #expect(h.central.writes.last?.data == Data([0x20]))
     }
@@ -159,10 +160,11 @@ struct CommandTests {
         let identify = Task { @MainActor () -> XRCError? in
             do throws(XRCError) { try await remote.identify(); return nil } catch { return error }
         }
-        try await Task.sleep(for: .milliseconds(20))
+        await h.advance(.milliseconds(20))
         let session = try await h.remote.beginMaintenanceSession()
+        await h.advance(.milliseconds(60))
         #expect(await identify.value == XRCError.busy)
-        try await Task.sleep(for: .milliseconds(120))
+        await h.advance(.milliseconds(120))
         #expect(h.central.writes.filter { $0.attribute == GATT.freeHaptic }.count == 1)
         #expect(h.central.writes.filter { $0.attribute == GATT.screenText }.count == 1)
         session.end()

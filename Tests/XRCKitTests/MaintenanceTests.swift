@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @_spi(XRCMaintenance) @testable import XRCKit
+@testable import XRCKitTesting
 
 /// A characteristic made up for these tests, standing for a maintenance characteristic.
 private let serviceAttribute = UUID(uuidString: "00000000-1111-2222-3333-444444444444")!
