@@ -42,13 +42,47 @@ struct ScreenImageTransferTests {
         let (h, a) = try await connected(firmware)
         #expect(h.remote.screen.supportsImages)
         try await h.remote.screen.show(Self.pattern)
-        // 185-byte MTU: 182 bytes a packet; no reset needed on a fresh connection.
-        #expect(imageWriteLengths(a) == [182, 182, 182, 182, 182, 114])
+        // 185-byte MTU: 182 bytes a packet, after a reset: a new XRCRemote doesn't know what the remote's
+        // buffer holds.
+        #expect(imageWriteLengths(a) == [0, 182, 182, 182, 182, 182, 114])
         #expect(a.drawnImages == [Self.pattern.bitmap])
         #expect(Data(a.imageWrites.joined()) == Self.pattern.bitmap)
         #expect(h.remote.screen.lastContent == .image(Self.pattern))
         #expect(h.remote.screen.transfer == nil)
         #expect(h.remote.lastScreenText == nil)
+        // The buffer is now known to be empty: no reset before the next image.
+        await h.advance(.milliseconds(200))
+        try await h.remote.screen.show(Self.other)
+        #expect(imageWriteLengths(a).count == 7 + 6)
+    }
+
+    @Test("After an app relaunch, the first image starts with a reset: the remote kept an incomplete buffer")
+    func relaunchAfterInterruptedTransfer() async throws {
+        let world = SimulatedWorld()
+        let a = world.add("XRC-0001", firmware: .legacy212)
+        a.linkHeldByAnotherApp = true   // the remote doesn't see the app go
+        var first: Harness? = Harness(world: world)
+        try await first!.select(a)
+        a.holdsWrites = [GATT.screenImage]
+        let sending = show(Self.pattern, on: first!.remote)
+        await world.settle()
+        for _ in 0..<3 { a.releaseHeldWrite(); await world.settle() }   // reset, then 364 bytes
+        first!.remote.disconnect()
+        await world.settle()
+        a.releaseHeldWrite()
+        await world.settle()
+        #expect(await sending.value == .notConnected)
+        first = nil
+        #expect(a.screen.receivedImageByteCount == 364)
+        // The relaunched app knows nothing of it.
+        a.holdsWrites = []
+        let second = Harness(world: world, store: MemoryStore(XRCRemoteIdentity(a)))
+        second.remote.start()
+        await world.settle()
+        #expect(second.remote.connectionState == .connected)
+        try await second.remote.screen.show(Self.other)
+        #expect(a.drawnImages == [Self.other.bitmap])
+        #expect(a.screen.content == .image(Self.other))
     }
 
     @Test("The packet length follows the connection: 20 bytes at the smallest MTU, 512 at most",
@@ -57,7 +91,7 @@ struct ScreenImageTransferTests {
         let (h, a) = try await connected()
         a.maximumWriteLength = length
         try await h.remote.screen.show(Self.pattern)
-        #expect(a.imageWrites.count == writes)
+        #expect(a.imageWrites.count == writes + 1)   // the first image of an XRCRemote starts with a reset
         #expect(a.imageWrites.allSatisfy { $0.count <= min(length, 512) })
         #expect(a.drawnImages == [Self.pattern.bitmap])
     }
@@ -82,7 +116,7 @@ struct ScreenImageTransferTests {
         let sending = show(Self.pattern, on: h.remote)
         await h.settle()
         let transfer = try #require(h.remote.screen.transfer)
-        #expect(transfer.image == Self.pattern && transfer.packetLength == 182 && transfer.writeCount == 6)
+        #expect(transfer.image == Self.pattern && transfer.packetLength == 182 && transfer.writeCount == 7)
         #expect(transfer.acknowledgedByteCount == 0 && transfer.progress == 0)
         #expect(h.remote.screen.lastContent == nil)
         var seen: [Int] = []
@@ -91,7 +125,7 @@ struct ScreenImageTransferTests {
             await h.settle()
             if let count = h.remote.screen.transfer?.acknowledgedByteCount { seen.append(count) }
         }
-        #expect(seen == [182, 364, 546, 728, 910])
+        #expect(seen == [0, 182, 364, 546, 728, 910])   // the reset carries no byte
         #expect(await sending.value == nil)
         #expect(h.remote.screen.transfer == nil)
         #expect(h.remote.screen.lastContent == .image(Self.pattern))
@@ -113,13 +147,13 @@ struct ScreenImageTransferTests {
         await h.settle()
         #expect(await sending.value == .cancelled)
         #expect(a.heldWriteCount == 0)
-        #expect(imageWriteLengths(a) == [182, 182, 182])
+        #expect(imageWriteLengths(a) == [0, 182, 182])
         #expect(a.drawnImages.isEmpty)
         #expect(h.remote.screen.transfer == nil && h.remote.screen.lastContent == nil)
         a.holdsWrites = []
         await h.advance(.milliseconds(200))
         try await h.remote.screen.show(Self.other)
-        #expect(imageWriteLengths(a) == [182, 182, 182, 0, 182, 182, 182, 182, 182, 114])
+        #expect(imageWriteLengths(a) == [0, 182, 182, 0, 182, 182, 182, 182, 182, 114])
         #expect(a.drawnImages == [Self.other.bitmap])
     }
 
@@ -150,13 +184,15 @@ struct ScreenImageTransferTests {
         #expect(a.imageWrites.isEmpty)
     }
 
-    @Test("A disconnection midway fails the transfer; after reconnection nothing is replayed, no reset needed")
+    @Test("A disconnection midway fails the transfer; after reconnection nothing is replayed")
     func disconnectionMidway() async throws {
         let (h, a) = try await connected()
         a.holdsWrites = [GATT.screenImage]
         let sending = show(Self.pattern, on: h.remote)
         await h.settle()
         let waiting = show(try XRCScreenText("B"), on: h.remote)
+        await h.settle()
+        a.releaseHeldWrite()   // the reset
         await h.settle()
         a.releaseHeldWrite()
         await h.settle()
@@ -173,17 +209,17 @@ struct ScreenImageTransferTests {
         await h.settle()
         #expect(h.remote.connectionState == .connected)
         await h.advance(.seconds(2))
-        #expect(imageWriteLengths(a) == [182])
+        #expect(imageWriteLengths(a) == [0, 182])
         #expect(a.screenTextWrites.isEmpty)
         // The connection's end doesn't prove the remote's link dropped: the next image still starts with
         // a reset, harmless when the remote already emptied its buffer.
         try await h.remote.screen.show(Self.other)
-        #expect(imageWriteLengths(a) == [182, 0, 182, 182, 182, 182, 182, 114])
+        #expect(imageWriteLengths(a) == [0, 182, 0, 182, 182, 182, 182, 182, 114])
         #expect(a.drawnImages == [Self.other.bitmap])
         // A complete transfer clears the mark.
         await h.advance(.milliseconds(200))
         try await h.remote.screen.show(Self.pattern)
-        #expect(imageWriteLengths(a).count == 8 + 6)
+        #expect(imageWriteLengths(a).count == 9 + 6)
     }
 
     @Test("A link kept up by another app keeps the incomplete buffer: the next image starts with a reset")
@@ -217,7 +253,7 @@ struct ScreenImageTransferTests {
         a.holdsWrites = [GATT.screenImage]
         let sending = show(Self.pattern, on: h.remote)
         await h.settle()
-        for _ in 0..<5 { a.releaseHeldWrite(); await h.settle() }
+        for _ in 0..<6 { a.releaseHeldWrite(); await h.settle() }   // the reset and five packets
         #expect(a.heldWriteCount == 1)
         // The last packet is in flight when a maintenance session writes to the image buffer.
         let session = try await h.remote.beginMaintenanceSession()
@@ -249,12 +285,12 @@ struct ScreenImageTransferTests {
         await #expect(throws: XRCError.communicationFailed("ATT error 14")) {
             try await h.remote.screen.show(Self.pattern)
         }
-        #expect(imageWriteLengths(a) == [182, 182])
+        #expect(imageWriteLengths(a) == [0, 182])
         #expect(h.remote.screen.lastContent == nil)
         a.afterWrite = nil
         await h.advance(.milliseconds(200))
         try await h.remote.screen.show(Self.pattern)
-        #expect(imageWriteLengths(a).prefix(3) == [182, 182, 0])
+        #expect(imageWriteLengths(a).prefix(3) == [0, 182, 0])
         #expect(a.drawnImages == [Self.pattern.bitmap])
     }
 
@@ -297,7 +333,7 @@ struct ScreenImageTransferTests {
         await h.advance(.milliseconds(200))
         #expect(await third.value == nil)
         #expect(a.drawnImages == [Self.pattern.bitmap, Self.pattern.inverted().bitmap])
-        #expect(a.imageWrites.count == 12)   // no reset between complete images
+        #expect(a.imageWrites.count == 13)   // the first image's reset; none between complete images
     }
 
     @Test("An image waits for the end of a vibration requested through XRCKit")
@@ -338,7 +374,7 @@ struct ScreenImageTransferTests {
         a.releaseHeldWrite()
         await h.settle()
         #expect(await sending.value == .busy)
-        #expect(imageWriteLengths(a) == [182])
+        #expect(imageWriteLengths(a) == [0])
         await #expect(throws: XRCError.busy) { try await h.remote.screen.show(Self.other) }
         a.holdsWrites = []
         try await session.write(Data(repeating: 0xFF, count: 100), to: GATT.screenImage)
@@ -346,7 +382,7 @@ struct ScreenImageTransferTests {
         session.end()
         await h.advance(.milliseconds(200))
         try await h.remote.screen.show(Self.other)
-        #expect(imageWriteLengths(a) == [182, 100, 0, 182, 182, 182, 182, 182, 114])
+        #expect(imageWriteLengths(a) == [0, 100, 0, 182, 182, 182, 182, 182, 114])
         #expect(a.drawnImages == [Self.other.bitmap])
     }
 

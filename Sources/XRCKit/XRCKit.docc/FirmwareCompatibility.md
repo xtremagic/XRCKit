@@ -96,10 +96,19 @@ XRCKit never makes up what a firmware doesn't report: no time, no sequence numbe
 - Screen images (2.1.1 and later): the remote appends each write to a 1024-byte buffer and draws the image
   when the buffer is full. It reports nothing: neither the drawing, nor a write it discards. An empty write
   empties the buffer, and so does the end of a connection; a write that would overflow the buffer is
-  dropped and empties it. XRCKit sends the bytes in order, one acknowledged write at a time, and starts
-  with an empty write when an earlier image to the same remote was stopped midway, even across
-  reconnections (closing a connection on the iPhone doesn't prove the remote's link dropped), so that
-  pieces of two images are never mixed. Whether iOS sends an empty write hasn't been verified on a
-  remote yet: if it were refused, each later image to that remote would fail with the same error until
-  the app restarts, rather than be garbled. Texts and images use separate characteristics, but the drawing goes through
-  the same small command queue as every command.
+  dropped and empties it. XRCKit sends the bytes in order, one acknowledged write at a time. It starts
+  with an empty write before the first image of each ``XRCRemote`` (an earlier run of the app may have
+  been stopped midway, and the remote may not have seen it go) and after an image to the same remote was
+  stopped midway, even across reconnections (closing a connection on the iPhone doesn't prove the
+  remote's link dropped), so that pieces of two images are never mixed. Whether iOS sends an empty write
+  hasn't been verified on a remote yet:
+  - if the remote refuses the first one, XRCKit sends the image anyway; it is garbled if the buffer held
+    leftover bytes, and the next image tries a reset again;
+  - if one gets no answer, that image fails with ``XRCError/timedOut`` and the connection closes, which
+    empties the buffer; later images to that remote are sent without a reset;
+  - if the remote refuses one after an image stopped midway, each later image to that remote fails with the
+    same error until the app restarts, rather than be garbled.
+
+  Texts and images use separate characteristics, but the drawing goes through the same small command queue
+  as every command: firmware 2.1.x keeps 10 commands while a vibration plays and loses the others without
+  an error.

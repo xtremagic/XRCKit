@@ -91,6 +91,7 @@ public final class XRCMaintenanceSession {
         }
         if characteristic == GATT.screenImage {
             remote.screenImageBufferDirty.insert(id)
+            remote.screenImageBufferEmpty.remove(id)
             remote.maintenanceImageWrites += 1
         }
         if characteristic == GATT.screenText || characteristic == GATT.screenImage {

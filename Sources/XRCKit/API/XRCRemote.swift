@@ -125,11 +125,20 @@ public final class XRCRemote {
 
     /// The image being sent, and whether its caller cancelled it.
     @ObservationIgnored private var screenInFlight: (id: UUID, isCancelled: Bool)?
-    /// The remotes that may hold an incomplete image buffer: an image stopped midway, or written by a
-    /// maintenance session. Their next image starts with a reset. Kept across reconnections: closing a
-    /// connection on the iPhone doesn't prove the remote's link dropped (another app may hold it), so
-    /// only a complete transfer clears the mark.
+    /// The remotes whose image reception buffer is known to be empty: the last image this instance sent
+    /// them was complete. Any other remote gets a reset before its next image: one never sent an image by
+    /// this instance may hold an incomplete buffer (the app may have been relaunched while the remote kept
+    /// running), and closing a connection on the iPhone doesn't prove the remote's link dropped.
+    @ObservationIgnored var screenImageBufferEmpty: Set<UUID> = []
+    /// The remotes known to hold an incomplete buffer: an image stopped midway, or written by a maintenance
+    /// session. For them, a refused reset is an error; for a remote in an unknown state, the image is sent
+    /// without it.
     @ObservationIgnored var screenImageBufferDirty: Set<UUID> = []
+    /// The remotes whose reset got no answer (the write timed out and the connection was closed): their
+    /// next images are sent without one, so that an iPhone that doesn't answer empty writes fails one image,
+    /// not every image. Closing the connection after the timeout normally ends the link, which resets the
+    /// remote's buffer.
+    @ObservationIgnored var screenImageResetUnanswered: Set<UUID> = []
     /// Image writes made by maintenance sessions, so that a transfer they overlap doesn't clear the mark.
     @ObservationIgnored var maintenanceImageWrites = 0
 
@@ -555,9 +564,12 @@ public final class XRCRemote {
     /// incomplete buffer, which the next image's reset discards.
     private func sendImage(_ image: XRCScreenImage, request: ScreenRequest, link: Link) async -> Result<Void, XRCError> {
         let packetLength = min(max(backend.central.maximumWriteLength(on: link.id), 20), 512)
-        let needsReset = screenImageBufferDirty.contains(link.id)
+        let needsReset = !screenImageBufferEmpty.contains(link.id) && !screenImageResetUnanswered.contains(link.id)
+        var resetRefused = false
+        let wasKnownDirty = screenImageBufferDirty.contains(link.id)
         let packets = ScreenImageCodec.packets(image.bitmap, packetLength: packetLength, reset: needsReset)
         // Dirty until the last byte is acknowledged.
+        screenImageBufferEmpty.remove(link.id)
         screenImageBufferDirty.insert(link.id)
         let maintenanceWrites = maintenanceImageWrites
         screenInFlight = (request.id, false)
@@ -579,12 +591,28 @@ public final class XRCRemote {
             do {
                 try await backend.central.write(packet, to: GATT.screenImage, on: link.id)
             } catch {
+                // A refused reset of a buffer that is probably empty: send the image anyway.
+                if needsReset, index == 0, !wasKnownDirty, request.epoch == epoch,
+                   ![.notConnected, .cancelled, .timedOut].contains(error) {
+                    log?.error("screen image reset refused")
+                    resetRefused = true
+                    continue
+                }
+                if needsReset, index == 0, error == .timedOut {
+                    log?.error("screen image reset unanswered: later images are sent without one")
+                    screenImageResetUnanswered.insert(link.id)
+                }
                 return .failure(error)
             }
             if request.epoch == epoch { screen.transfer?.acknowledgedByteCount += packet.count }
         }
         guard request.epoch == epoch else { return .failure(.notConnected) }
-        if maintenanceImageWrites == maintenanceWrites { screenImageBufferDirty.remove(link.id) }
+        if maintenanceImageWrites == maintenanceWrites {
+            screenImageBufferDirty.remove(link.id)
+            // Without a reset, the image may have landed after leftover bytes: the buffer's state stays
+            // unknown, and the next image tries a reset again.
+            if !resetRefused { screenImageBufferEmpty.insert(link.id) }
+        }
         return .success(())
     }
 
