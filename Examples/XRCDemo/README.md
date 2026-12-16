@@ -1,8 +1,8 @@
 # XRCDemo
 
 XRCDemo is the example app of XRCKit. It shows how an app chooses an XRC remote, connects to it, follows its
-button, magnet and taps, and sends the two commands of XRCKit's API: a vibration and `identify()`. It uses
-XRCKit's public API only, from this repository's package.
+button, magnet and taps, sends XRCKit's commands (a vibration, `identify()`, screen texts) and follows the
+remote's motion. It uses XRCKit's public API only, from this repository's package.
 
 ## Open and run
 
@@ -20,7 +20,7 @@ XRCKit's public API only, from this repository's package.
    Then run on the device. Close any other app connected to the remote first: a connected XRC stops
    advertising.
 
-Tests (Swift Testing, the event log only): **Product > Test**, or
+Tests (Swift Testing, the app's own model): **Product > Test**, or
 
 ```sh
 xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
@@ -34,6 +34,7 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | Remote | Bluetooth state, Choose Remote…, Connect, Disconnect, Forget, firmware version and support, capabilities, vibration, Identify Remote | `availability`, `select()`, `start()`, `disconnect()`, `forget()`, `connectionState`, `selection`, `device`, `lastDisconnection`, `vibrate(_:)`, `identify()`, `isVibrating` |
 | Live Events | The button (pressed, released or unknown), the magnet, taps and double taps, a counter per event; the tap mode (Exclusive or Immediate) | `isButtonPressed`, `isMagnetDetected`, `events(maximumAge:taps:)`, `XRCTapMode` |
 | Screen | A text with card suits and line breaks, its size, an approximate preview, Convert to ASCII, Show on Remote, Clear Screen, Live Updates; what was requested, what the remote accepted, and that the actual screen isn't reported | `XRCScreenText`, `XRCScreenText(converting:)`, `XRCCardSuit`, `showText(_:)`, `clearScreen()`, `lastScreenText`, `XRCError.superseded` |
+| Motion | Accelerometer and gyroscope switches with their state and rate, the tilt drawn in 3D (no heading), position and Still/Moving, pitch and roll, X/Y/Z charts of the last 6 s, the axes | `motion`, `accelerations()`, `rotationRates()`, `orientationChanges()`, `XRCOrientation`, `XRCSensorState`, `accelerometerRate`, `gyroscopeRate` |
 | Log | Events and state changes, newest first; copy, share, clear; the last 500 entries | `XRCEvent.receivedAt`, `occurredAt`, `sequence` |
 
 - **Selection** uses AccessorySetupKit (`NSAccessorySetupKitSupports` and `NSAccessorySetupBluetoothServices`
@@ -56,6 +57,13 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
   can't draw is refused with XRCKit's explanation, never altered. With Live Updates, texts typed faster
   than XRCKit sends them are logged as superseded. The text field doesn't replace quotes and dashes with
   typographic ones; Convert to ASCII, off by default, removes accents explicitly.
+- **Motion on demand.** A sensor is on only while its switch is on: XRCKit subscribes when the first stream
+  starts and unsubscribes after the last. Positions and Still/Moving changes go to the log; readings don't.
+  The orientation is a tilt relative to gravity: the remote has no compass, so the drawing never shows a
+  heading.
+- **Simulated motion, clearly marked.** In Debug builds only, the launch argument `-XRCDemoSimulatedMotion`
+  makes the Motion tab show readings made up by XRCDemo, under a banner saying so, to show the tab without
+  a remote. They never reach XRCKit and are never presented as a remote's readings.
 - **No background mode.** While XRCDemo is suspended (in the background, iPhone locked), it receives nothing.
   If the system holds the remote's notifications and delivers them when the app resumes, their reception
   time is the time of that delivery, not of the press. See XRCKit's *Events and timing*.
@@ -70,4 +78,5 @@ xcodebuild test -project Examples/XRCDemo/XRCDemo.xcodeproj -scheme XRCDemo \
 | `XRCDemo/Model/Presentation.swift` | Titles, symbols and colours for XRCKit's values |
 | `XRCDemo/Views/` | One file per tab, plus shared components |
 | `Config/` | `XRCDemo.xcconfig` (shared settings), `Info.plist` (AccessorySetupKit keys) |
-| `XRCDemoTests/` | Tests of the event log, the tap mode setting and the screen text editor |
+| `XRCDemo/Model/MotionMonitor.swift` | The Motion tab: switches, streams, chart history, Debug simulation |
+| `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text editor and the motion switches |

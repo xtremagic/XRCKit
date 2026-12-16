@@ -9,6 +9,8 @@ import XRCKit
 final class DemoModel {
     let remote: XRCRemote
     let log: EventLog
+    /// The Motion tab's streams and charts.
+    let motion: MotionMonitor
 
     /// Events received per kind, since launch or the last reset.
     private(set) var counts: [XRCEvent.Kind: Int] = [:]
@@ -64,6 +66,12 @@ final class DemoModel {
     init(remote: XRCRemote = XRCRemote(), log: EventLog = EventLog()) {
         self.remote = remote
         self.log = log
+        #if DEBUG
+        let simulatesMotion = ProcessInfo.processInfo.arguments.contains("-XRCDemoSimulatedMotion")
+        #else
+        let simulatesMotion = false
+        #endif
+        self.motion = MotionMonitor(remote: remote, log: log, isSimulated: simulatesMotion)
         // Creating the remote doesn't use Bluetooth: nothing is connected until the user asks.
         observed = ObservedState(remote)
         if let selection = remote.selection {

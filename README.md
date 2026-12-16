@@ -105,7 +105,7 @@ Choosing a remote depends on the selection mode; see
 ## Example app
 
 [`Examples/XRCDemo`](Examples/XRCDemo/README.md) is an iOS app built on XRCKit's public API: choosing and
-connecting a remote, live events, the event log, a vibration and `identify()`. Open
+connecting a remote, live events, the event log, a vibration and `identify()`, screen texts and motion. Open
 `Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package from this repository.
 
 ## Building and testing

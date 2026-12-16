@@ -184,6 +184,7 @@ extension LogEntry.Category {
         case .bluetooth: "antenna.radiowaves.left.and.right"
         case .device: "cpu"
         case .command: "paperplane"
+        case .motion: "gyroscope"
         case .failure: "exclamationmark.triangle"
         case .app: "iphone"
         }
@@ -194,6 +195,7 @@ extension LogEntry.Category {
         case .event: .accentColor
         case .failure: .red
         case .command: .purple
+        case .motion: .teal
         default: .secondary
         }
     }

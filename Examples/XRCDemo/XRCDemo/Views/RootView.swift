@@ -15,6 +15,9 @@ struct RootView: View {
             Tab("Screen", systemImage: "text.rectangle") {
                 ScreenTextScreen(model: model)
             }
+            Tab("Motion", systemImage: "gyroscope") {
+                MotionScreen(monitor: model.motion)
+            }
             Tab("Log", systemImage: "list.bullet.rectangle") {
                 LogScreen(model: model)
             }
