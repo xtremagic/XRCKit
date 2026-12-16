@@ -226,3 +226,87 @@ public enum HapticsSnippets {
         try await remote.haptics.waitUntilFinished()
     }
 }
+
+// Using Screen Images, in the article's order.
+public enum ScreenImageSnippets {
+    #if canImport(UIKit)
+    // 1. Send an image in a few lines.
+    static func send(_ remote: XRCRemote) async throws(XRCError) {
+        let image = try XRCScreenImage(UIImage(named: "Logo")!)
+        try await remote.screen.show(image)
+        try await remote.screen.clear()
+    }
+
+    // 3. A symbol, lit by its shape.
+    static func symbol() throws(XRCError) -> XRCScreenImage {
+        let spade = UIImage(systemName: "suit.spade.fill",
+                            withConfiguration: UIImage.SymbolConfiguration(pointSize: 120))!
+        return try XRCScreenImage(spade, layout: .init(transparency: .shape))
+    }
+    #endif
+
+    // 2. A photo, away from the main actor.
+    public static func photo(_ photoData: Data, on remote: XRCRemote) async throws(XRCError) {
+        let image = try await XRCScreenImage.converting(imageData: photoData, conversion: .photo)
+        try await remote.screen.show(image)
+    }
+
+    // 4. Placement and conversion.
+    public static func placed(_ cgImage: CGImage) throws(XRCError) -> XRCScreenImage {
+        try XRCScreenImage(cgImage, layout: .init(scaling: .fill), conversion: .photo)
+    }
+
+    // 5. Adjust and preview.
+    public static func adjust(_ photoData: Data) async throws(XRCError) -> (XRCScreenImage, CGImage) {
+        let source = try await XRCScreenImageSource.preparing(imageData: photoData, layout: .init(scaling: .fill))
+        var conversion = XRCScreenImageSource.Conversion.photo
+        conversion.threshold = 0.45
+        let image = try source.image(conversion)
+        let preview = image.makeCGImage()
+        return (image, preview)
+    }
+
+    // 6. Pixels.
+    public static func pixels(bitmapData: Data) throws(XRCError) -> [XRCScreenImage] {
+        let frame = XRCScreenImage { x, y in
+            x == 0 || y == 0 || x == XRCScreenImage.width - 1 || y == XRCScreenImage.height - 1
+        }
+        var image = XRCScreenImage()
+        image[64, 32] = true
+        let fromFile = try XRCScreenImage(bitmap: bitmapData)
+        return [frame, image, fromFile]
+    }
+
+    // 7. Errors.
+    public static func show(_ image: XRCScreenImage, on remote: XRCRemote) async -> String {
+        do throws(XRCError) {
+            try await remote.screen.show(image)
+            return "Shown"
+        } catch .superseded {
+            return "Replaced by a newer request"
+        } catch .unsupported(.screenImage) {
+            return "No images on this remote"
+        } catch {
+            return error.description
+        }
+    }
+
+    // README.
+    static func readme(_ remote: XRCRemote, data: Data) async throws(XRCError) {
+        try await remote.screen.show(XRCScreenText("A♠"))
+        let photo = try await XRCScreenImage.converting(imageData: data, conversion: .photo)
+        try await remote.screen.show(photo)
+        try await remote.screen.clear()
+    }
+}
+
+/// The transfer's progress, as the article shows it.
+struct TransferProgress: View {
+    let remote: XRCRemote
+
+    var body: some View {
+        if let transfer = remote.screen.transfer {
+            ProgressView(value: transfer.progress)
+        }
+    }
+}

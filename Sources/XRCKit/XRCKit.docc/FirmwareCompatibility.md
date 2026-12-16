@@ -50,6 +50,7 @@ guarantees below, and that firmware accepts unsigned firmware updates.
 | Pointing at a remote before connecting (``XRCNearbyRemote/isButtonHeld``) | No | Yes |
 | ``XRCRemote/identify()`` | Yes: name on screen, three pulses | Yes, the same way |
 | Screen text (``XRCRemote/showText(_:)``) | Yes; drawn after a vibration ends; a flooded remote can drop a command without reporting it | Yes |
+| Screen images (``XRCScreen/show(_:)-(XRCScreenImage)``) | 2.1.1 and later; drawn once all 1024 bytes are received, after a vibration ends; an incomplete image is never drawn | Yes, when the remote declares them (Capabilities bit 7) |
 | What the screen shows | Never reported | Never reported |
 | Accelerometer and gyroscope (``XRCRemote/motion``) | Yes, about 20 readings per second, irregular, timed on reception | Yes, when the remote declares them in its capabilities |
 | Turning the motion chip off | No: it keeps measuring for taps; switching a sensor off stops its readings and notifications | The same |
@@ -92,3 +93,13 @@ XRCKit never makes up what a firmware doesn't report: no time, no sequence numbe
   slots of 1.28 s), during which the remote handles nothing else.
 - No command can stop a playback. Effect 118 of the chip's library would play until the remote loses
   power, which is why XRCKit never sends it.
+- Screen images (2.1.1 and later): the remote appends each write to a 1024-byte buffer and draws the image
+  when the buffer is full. It reports nothing: neither the drawing, nor a write it discards. An empty write
+  empties the buffer, and so does the end of a connection; a write that would overflow the buffer is
+  dropped and empties it. XRCKit sends the bytes in order, one acknowledged write at a time, and starts
+  with an empty write when an earlier image to the same remote was stopped midway, even across
+  reconnections (closing a connection on the iPhone doesn't prove the remote's link dropped), so that
+  pieces of two images are never mixed. Whether iOS sends an empty write hasn't been verified on a
+  remote yet: if it were refused, each later image to that remote would fail with the same error until
+  the app restarts, rather than be garbled. Texts and images use separate characteristics, but the drawing goes through
+  the same small command queue as every command.

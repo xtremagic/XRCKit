@@ -10,10 +10,13 @@ Current XRC remotes have a small monochrome screen. Check ``XRCCapabilities/supp
 
 ```swift
 let text = try XRCScreenText("A♥ 7♣")
-try await remote.showText(text)
+try await remote.screen.show(text)
 // Later:
-try await remote.clearScreen()
+try await remote.screen.clear()
 ```
+
+``XRCRemote/showText(_:)`` and ``XRCRemote/clearScreen()`` do the same. The screen also shows pictures:
+see <doc:UsingScreenImages>.
 
 ## Build a text
 
@@ -55,8 +58,8 @@ suit.
 
 ## How the remote draws it
 
-- Each text replaces the whole screen. ``XRCScreenText/blank`` and ``XRCRemote/clearScreen()`` show
-  nothing.
+- Each text replaces the whole screen, an image included. ``XRCScreenText/blank`` and
+  ``XRCScreen/clear()`` show nothing.
 - One bold font, about 14 pixels high, left-aligned. About two lines fit; lines wrap between words, and a
   word wider than the screen is cut. What doesn't fit isn't drawn. XRCKit doesn't know the font's metrics:
   it can't tell whether a text fits, so keep texts short and check them on a remote.
@@ -64,9 +67,9 @@ suit.
 
 ## What XRCKit knows, and what it doesn't
 
-The remote never reports what its screen shows. ``XRCRemote/showText(_:)`` returns once the remote has
-accepted the text; ``XRCRemote/lastScreenText`` is the last text accepted on the current connection. Neither
-proves the text is on the screen:
+The remote never reports what its screen shows. ``XRCScreen/show(_:)-(XRCScreenText)`` returns once the
+remote has accepted the text; ``XRCRemote/lastScreenText`` is the last text accepted on the current
+connection (``XRCScreen/lastContent`` also covers images). Neither proves the text is on the screen:
 
 - With firmware 2.1.x, the remote acknowledges the text before drawing it. While it plays a vibration it
   draws nothing; the text appears when the vibration ends.
@@ -80,15 +83,15 @@ proves the text is on the screen:
 
 ## Fast updates
 
-Texts are written one at a time, at least 200 ms apart. The remote takes one command at a time from a
+Texts and images are written one at a time, at least 200 ms apart. The remote takes one command at a time from a
 small queue shared by every command, and reports neither when a text is drawn nor when it drops one: the
 interval is a safety margin chosen by XRCKit, not a measured limit of the remote. A text
 sent while a playback requested through ``XRCRemote/haptics``, ``XRCRemote/vibrate(_:)`` or
 ``XRCRemote/identify()`` is in progress waits for its end, as the remote reports it (or XRCKit's time limit,
-see <doc:UsingHaptics>), when the remote can draw again. When you send texts faster, for example on every keystroke, the
-latest one wins: a text still waiting when a
-newer one arrives isn't sent, and its call throws ``XRCError/superseded``. Treat that error as normal in a
-live preview:
+see <doc:UsingHaptics>), when the remote can draw again; a text sent during an image transfer waits for
+its end. When you send texts faster, for example on every keystroke, the latest one wins: a text still
+waiting when a newer one arrives isn't sent, and its call throws ``XRCError/superseded``. Treat that error
+as normal in a live preview:
 
 ```swift
 do {

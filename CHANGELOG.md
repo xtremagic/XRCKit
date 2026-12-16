@@ -53,6 +53,19 @@ All notable changes to XRCKit are documented here. The format follows
   200 ms apart and not during a vibration requested through XRCKit; a waiting text replaced by a newer one
   throws `XRCError.superseded`.
 - `XRCError.superseded`.
+- The screen, under `remote.screen` (`XRCScreen`): `show(_:)` for texts and images, `clear()`,
+  `lastContent` (`XRCScreenContent`), `pending`, `transfer` (`XRCScreenImageTransfer`: acknowledged bytes,
+  progress, packet length), `supportsText`, `supportsImages`. `showText(_:)`, `clearScreen()` and
+  `lastScreenText` are unchanged; `lastScreenText` is `nil` once an image is shown.
+- Screen images: `XRCScreenImage` (128 × 64 pixels, the screen's 1024-byte bitmap, pixel access,
+  `inverted()`, `makeCGImage(lit:unlit:)` for previews) and `XRCScreenImageSource`, which converts a
+  `CGImage`, image data, a `UIImage` (iOS) or an `NSImage` (macOS): placement (`Layout`: fit, fill,
+  stretch or pixel for pixel, quarter-turn rotation, transparency as black, white or shape), conversion
+  (`Conversion`: threshold, Floyd–Steinberg or Atkinson dithering, inversion, thin lines kept; presets
+  `.drawing`, `.photo`, `.lineArt`), asynchronous variants that run away from the calling actor, and
+  limits on the picture's size. An image is sent in acknowledged writes as long as one Bluetooth packet;
+  a request made meanwhile waits for the transfer to end; a transfer cancelled midway is never drawn, the
+  next image discards its bytes, and nothing is replayed after a reconnection.
 - `XRCScreenText(converting:)`: an explicit conversion of user text to what the screen can show (accents
   removed, typographic quotes, dashes and ellipses replaced, outlined suits turned into suits), checked
   after conversion. The strict initializers are unchanged and never alter a text.

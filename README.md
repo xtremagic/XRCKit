@@ -1,8 +1,8 @@
 # XRCKit
 
 XRCKit is a Swift package for using an **XRC** Bluetooth LE remote in an iOS app: let the user choose
-their remote, stay connected to it, receive its button presses, make it vibrate, write on its screen and
-follow its motion.
+their remote, stay connected to it, receive its button presses, make it vibrate, show texts and images on
+its screen and follow its motion.
 
 > **Status: early development (unreleased).** The API may change before 1.0. XRCKit works with remotes
 > running firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements
@@ -24,6 +24,10 @@ follow its motion.
   use.
 - Short texts and card suits on the remote's screen, checked before sending, with honest status: the
   remote never reports what its screen shows; an explicit conversion for text typed by users.
+- Images on the screen, from a `CGImage`, a `UIImage`, an `NSImage`, image data or your own pixels:
+  fit, fill or pixel-for-pixel placement, rotation, transparency, threshold, dithering and inversion;
+  a preview of exactly the pixels sent; an observable transfer, completed or stopped cleanly, never
+  replayed after a reconnection.
 - Accelerometer and gyroscope readings in physical units and in the remote's axes, and the remote's tilt
   (face up, face down, on a side…) with hysteresis; sensors subscribed only while a stream needs them.
 - Works with firmware 2.1.x and the 2.2 protocol: firmware version, capabilities, and honest limits for
@@ -111,6 +115,22 @@ try await remote.haptics.waitUntilFinished()           // until the remote repor
 
 See [Using haptics](Sources/XRCKit/XRCKit.docc/UsingHaptics.md) for the limits of each firmware.
 
+### Screen
+
+```swift
+try await remote.screen.show(XRCScreenText("A♠"))        // a text
+
+let logo = try XRCScreenImage(UIImage(named: "Logo")!)   // a picture, fitted and centered
+try await remote.screen.show(logo)                       // returns once every byte is acknowledged
+
+let photo = try await XRCScreenImage.converting(imageData: data, conversion: .photo)
+try await remote.screen.show(photo)
+try await remote.screen.clear()
+```
+
+See [Using screen images](Sources/XRCKit/XRCKit.docc/UsingScreenImages.md) for placement, conversion,
+previews and transfers.
+
 ## Documentation
 
 - [Getting Started](Sources/XRCKit/XRCKit.docc/GettingStarted.md): setup, Info.plist, selection.
@@ -119,6 +139,8 @@ See [Using haptics](Sources/XRCKit/XRCKit.docc/UsingHaptics.md) for the limits o
 - [Using haptics](Sources/XRCKit/XRCKit.docc/UsingHaptics.md): vibrations, patterns, effects, playback,
   interruptions.
 - [Using the screen](Sources/XRCKit/XRCKit.docc/UsingTheScreen.md): texts, card suits, fast updates.
+- [Using screen images](Sources/XRCKit/XRCKit.docc/UsingScreenImages.md): converting pictures, previews,
+  transfers.
 - [Using motion](Sources/XRCKit/XRCKit.docc/UsingMotion.md): axes, units, rate, orientation, energy.
 - [Firmware compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md): supported firmware and
   their guarantees.
@@ -128,7 +150,7 @@ See [Using haptics](Sources/XRCKit/XRCKit.docc/UsingHaptics.md) for the limits o
 
 [`Examples/XRCDemo`](Examples/XRCDemo/README.md) is an iOS app built on XRCKit's public API: choosing and
 connecting a remote, live events, the event log, haptics (vibrations, patterns, effects, a pattern editor)
-and `identify()`, screen texts and motion. Open
+and `identify()`, screen texts and images, and motion. Open
 `Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package from this repository.
 
 ## Building and testing

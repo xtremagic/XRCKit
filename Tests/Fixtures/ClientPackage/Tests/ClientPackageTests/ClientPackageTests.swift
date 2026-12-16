@@ -40,4 +40,17 @@ struct ClientPackageTests {
         #expect(throws: XRCError.self) { try XRCHapticPattern([.vibrate(for: .milliseconds(30))]) }
         #expect(remote.availability == .notStarted)
     }
+
+    @Test("The screen image examples build and behave from another module")
+    func screenImages() async throws {
+        let remote = PublicUsage.makeRemote()
+        let frame = try ScreenImageSnippets.pixels(bitmapData: Data(repeating: 0, count: 1024))[0]
+        #expect(frame.litPixelCount == 2 * 128 + 2 * 62)
+        #expect(await ScreenImageSnippets.show(frame, on: remote) == "No remote has been selected.")
+        await #expect(throws: XRCError.self) { try await ScreenImageSnippets.photo(Data(), on: remote) }
+        #expect(throws: XRCError.self) { try ScreenImageSnippets.pixels(bitmapData: Data()) }
+        #expect(!remote.screen.supportsImages)
+        #expect(remote.screen.transfer == nil)
+        #expect(remote.availability == .notStarted)
+    }
 }
