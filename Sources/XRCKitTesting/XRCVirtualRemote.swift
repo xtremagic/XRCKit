@@ -202,6 +202,10 @@ public final class XRCVirtualRemote: Identifiable {
     package var extraAttributes: Set<UUID> = []
     /// Values returned by reads of attributes other than the public ones.
     package var extraValues: [UUID: Data] = [:]
+    /// Called for every accepted write to one of `extraAttributes` (maintenance tests).
+    @ObservationIgnored package var extraWriteHandler: ((UUID, Data) -> Void)?
+    /// Called when the remote's last connection ends, or it powers off (maintenance tests).
+    @ObservationIgnored package var onLinkEnded: (() -> Void)?
 
     init(id: UUID, name: String, firmware: XRCVirtualFirmware) {
         self.id = id
@@ -350,6 +354,7 @@ public final class XRCVirtualRemote: Identifiable {
         if inRange { world?.remoteLeft(self) }
         isPoweredOn = false
         resetForBoot()
+        onLinkEnded?()
     }
 
     /// Turns the remote on: a new boot begins (on firmware 2.1.x, apps don't know the button and the
@@ -679,7 +684,7 @@ public final class XRCVirtualRemote: Identifiable {
         case FirmwareAttribute.screenImage:
             if screen.receivedImageBytes(data) { enqueue(.image) }
         default:
-            break
+            if extraAttributes.contains(attribute) { extraWriteHandler?(attribute, data) }
         }
     }
 
@@ -772,6 +777,7 @@ public final class XRCVirtualRemote: Identifiable {
         connectionCount = max(0, connectionCount - 1)
         if cancelledByApp && faults.linkHeldByAnotherApp { return }
         guard connectionCount == 0 else { return }
+        onLinkEnded?()
         if isVibrating { interruptPlaybackKeepingMotor() }
         screen.connectionEnded()
         if isLegacy {
