@@ -79,12 +79,28 @@ enum ProtocolSupport {
         try await io.subscribe(GATT.event)
         var inputs = Inputs()
         inputs.setLegacyInitial(try await io.read(GATT.event))
+        let reportsEnd = await subscribeToPlaybackEnd(io, features: features)
         let support: XRCFirmwareSupport = version.map(verifiedLegacyVersions.contains) == true ? .verified : .assumedCompatible
         return PreparedLink(
             generation: .legacy21,
             device: XRCDeviceInfo(firmwareVersion: version, support: support,
-                                  capabilities: XRCCapabilities(features), isUpdateRecommended: true),
+                                  capabilities: XRCCapabilities(features), isUpdateRecommended: true,
+                                  reportsPlaybackEnd: reportsEnd),
             inputs: inputs)
+    }
+
+    /// Turns on the Play Haptic notifications, which report the end of every playback (free vibrations and
+    /// sequences, firmware 2.1.x and protocol 2.2). Without them XRCKit estimates the end: a failure doesn't
+    /// fail the connection.
+    private static func subscribeToPlaybackEnd(_ io: LinkIO, features: Set<XRCFeature>) async -> Bool {
+        guard io.attributes.contains(GATT.playHaptic),
+              features.contains(.vibration) || features.contains(.hapticEffects) else { return false }
+        do {
+            try await io.subscribe(GATT.playHaptic)
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: Protocol 2.2
@@ -108,6 +124,8 @@ enum ProtocolSupport {
             (CapabilitiesRecord.tap, .tap, hasInputs),
             (CapabilitiesRecord.doubleTap, .doubleTap, hasInputs),
             (CapabilitiesRecord.vibration, .vibration, io.attributes.contains(GATT.freeHaptic)),
+            (CapabilitiesRecord.vibrationPauses, .vibrationPauses,
+             io.attributes.contains(GATT.freeHaptic) && record.has(CapabilitiesRecord.vibration)),
             (CapabilitiesRecord.hapticEffects, .hapticEffects,
              io.attributes.contains(GATT.hapticSequence) && io.attributes.contains(GATT.playHaptic)),
             (CapabilitiesRecord.screenText, .screenText, io.attributes.contains(GATT.screenText)),
@@ -127,11 +145,13 @@ enum ProtocolSupport {
             }
             inputs.setInitial(state, button: features.contains(.button), magnet: features.contains(.magnet))
         }
+        let reportsEnd = await subscribeToPlaybackEnd(io, features: features)
         let support: XRCFirmwareSupport = version.map(verifiedVersions.contains) == true ? .verified : .assumedCompatible
         return PreparedLink(
             generation: .v22,
             device: XRCDeviceInfo(firmwareVersion: version, support: support,
-                                  capabilities: XRCCapabilities(features), isUpdateRecommended: false),
+                                  capabilities: XRCCapabilities(features), isUpdateRecommended: false,
+                                  reportsPlaybackEnd: reportsEnd),
             inputs: inputs,
             tapsAreExclusive: record.has(CapabilitiesRecord.exclusiveTaps))
     }

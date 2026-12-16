@@ -34,6 +34,11 @@ extension XRCRemote {
 /// Raw access to the connected remote's Bluetooth characteristics, for maintenance.
 ///
 /// Characteristics are identified by their UUID, whatever their service. Every write expects a response.
+///
+/// One rule applies here as everywhere in XRCKit: haptic writes are checked before they are sent. A Haptic
+/// Sequence takes 8 bytes, without effect 118 or 124–127; Play Haptic is written only after this session
+/// wrote a checked sequence, never to replay what another app left on the remote; a Free Haptic write takes 1
+/// to 50 steps, without the end byte, and strength 0 only on a remote with silent pauses.
 @_spi(XRCMaintenance)
 @MainActor
 public final class XRCMaintenanceSession {
@@ -47,6 +52,9 @@ public final class XRCMaintenanceSession {
     private var streams: [UUID: [UUID: AsyncStream<Data>.Continuation]] = [:]
     /// Notifications this session turned on, turned off again when it ends while still connected.
     private var enabled: Set<UUID> = []
+    /// This session wrote a checked Haptic Sequence.
+    private var wroteCheckedSequence = false
+    private var lastSequence: Data?
 
     init(remote: XRCRemote, epoch: Int) {
         self.remote = remote
@@ -72,11 +80,27 @@ public final class XRCMaintenanceSession {
 
     public func write(_ data: Data, to characteristic: UUID) async throws(XRCError) {
         let (remote, id, _) = try current(requiring: characteristic)
+        if characteristic == GATT.hapticSequence {
+            try HapticSequenceCodec.check(data)
+        }
+        if characteristic == GATT.freeHaptic {
+            try FreeHapticCodec.check(data, allowsSilentSteps: remote.link?.capabilities.supports(.vibrationPauses) == true)
+        }
+        if characteristic == GATT.playHaptic, data.first == 0x01, !wroteCheckedSequence {
+            throw .invalidArgument("write a haptic sequence in this session before playing it")
+        }
         if characteristic == GATT.screenText {
             remote.screenWrites += 1
             remote.lastScreenText = nil
         }
         try await remote.backend.central.write(data, to: characteristic, on: id)
+        if characteristic == GATT.hapticSequence {
+            wroteCheckedSequence = true
+            lastSequence = data
+        }
+        if characteristic == GATT.freeHaptic || (characteristic == GATT.playHaptic && data.first == 0x01) {
+            remote.haptics.maintenanceVibrationSent(data, to: characteristic, sequence: lastSequence)
+        }
     }
 
     /// Notifications of a characteristic, until the stream is cancelled or the session ends.

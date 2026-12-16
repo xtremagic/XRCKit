@@ -65,7 +65,7 @@ struct ValueTests {
         #expect(XRCConnectionState.waitingForRemote.description == "waiting for remote")
         #expect(XRCEvent.Kind.buttonPressed.description == "button pressed")
         #expect(XRCDisconnection.Reason.connectionLost.description == "connection lost")
-        #expect(XRCFeature.allCases.count == 12)
+        #expect(XRCFeature.allCases.count == 13)
         #expect(XRCEvent.Kind.allCases.count == 6)
         #expect(XRCVibration.Strength.allCases == [.light, .medium, .strong])
         #expect(XRCFeature.eventTimestamps.description == "event timestamps")

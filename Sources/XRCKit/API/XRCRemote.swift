@@ -34,9 +34,10 @@ public final class XRCRemote {
     /// The latest known state of the magnetic sensor: true while a magnet is close. `nil` while it isn't
     /// known, like ``isButtonPressed``.
     public private(set) var isMagnetDetected: Bool?
-    /// True from the moment the remote accepts a vibration until its requested duration has elapsed.
-    /// XRCKit estimates the end.
-    public private(set) var isVibrating = false
+    /// True while a haptic playback is in progress: from the moment the remote accepts a vibration, a
+    /// pattern or ``identify()`` until it reports the end (see ``XRCHaptics``). Same as
+    /// `haptics.isPlaying`.
+    public var isVibrating: Bool { haptics.isPlaying }
     /// The last text the remote accepted on the current connection, `nil` before the first one and after a
     /// disconnection. The remote never reports what its screen shows: see <doc:UsingTheScreen>.
     public internal(set) var lastScreenText: XRCScreenText?
@@ -45,6 +46,9 @@ public final class XRCRemote {
     /// The remote's accelerometer and gyroscope, and the orientation XRCKit computes from them. Nothing is
     /// measured until a stream asks: see <doc:UsingMotion>.
     public let motion = XRCMotion()
+    /// The remote's vibrations: patterns, library effects, playback state and capabilities. See
+    /// <doc:UsingHaptics>.
+    public let haptics = XRCHaptics()
 
     // MARK: Private state
 
@@ -59,7 +63,6 @@ public final class XRCRemote {
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var waitingTimer: Task<Void, Never>?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
-    @ObservationIgnored private var vibrationTimer: Task<Void, Never>?
     @ObservationIgnored private var consecutiveFailures = 0
     @ObservationIgnored private var waiters: [UUID: CheckedContinuation<Result<Void, XRCError>, Never>] = [:]
     @ObservationIgnored private var waiterTimeouts: [UUID: Task<Void, Never>] = [:]
@@ -142,6 +145,7 @@ public final class XRCRemote {
         self.selection = backend.store.selection
         self.connectionState = selection == nil ? .noSelection : .idle
         motion.remote = self
+        haptics.remote = self
         backend.central.onEvent = { [weak self] event in self?.handle(event) }
         backend.picker?.onKnownRemotes = { [weak self] known in self?.reconcile(known) }
         backend.picker?.onRemoval = { [weak self] id in self?.removedOutsideApp(id) }
@@ -326,36 +330,29 @@ public final class XRCRemote {
         hub.subscribe(maximumAge: maximumAge, tapWindow: taps == .exclusive ? tapWindow : nil)
     }
 
-    /// Makes the remote vibrate.
+    /// Makes the remote vibrate: `haptics.play(XRCHapticPattern(vibration))`.
     ///
-    /// Returns once the remote has accepted the vibration. The duration is rounded to the nearest 20 ms.
-    /// - Throws: ``XRCError/notConnected``, ``XRCError/unsupported(_:)``, ``XRCError/incompatibleFirmware``,
-    ///   ``XRCError/busy``, or ``XRCError/communicationFailed(_:)``.
+    /// Returns once the remote has accepted the vibration; ``isVibrating`` is then true until the remote
+    /// reports its end. For patterns and library effects, see ``haptics``.
+    /// - Throws: ``XRCError/busy`` while a playback is in progress (nothing is queued) or a maintenance
+    ///   session is open; ``XRCError/notConnected``, ``XRCError/unsupported(_:)``,
+    ///   ``XRCError/incompatibleFirmware``, ``XRCError/cancelled``, or ``XRCError/communicationFailed(_:)``.
     public func vibrate(_ vibration: XRCVibration = .standard) async throws(XRCError) {
-        let current = try readyLink(for: .vibration)
-        try await backend.central.write(vibration.encoded, to: GATT.freeHaptic, on: current.id)
-        guard epoch == current.epoch else { return }
-        // Firmware 2.1.x doesn't process its queue while it vibrates: a text sent meanwhile could be dropped.
-        delayScreenWrites(by: vibration.duration)
-        isVibrating = true
-        vibrationTimer?.cancel()
-        let token = current.epoch
-        vibrationTimer = Task { [weak self] in
-            try? await Task.sleep(for: vibration.duration)
-            guard !Task.isCancelled, let self, self.epoch == token else { return }
-            self.isVibrating = false
-        }
+        try await haptics.play(XRCHapticPattern(vibration))
     }
 
     /// Makes the connected remote show which one it is: three strong pulses and, if it has a screen, its
     /// name for a few seconds.
     ///
     /// Use it when several remotes are nearby, to let the user check which one the app is using. Returns
-    /// once the third pulse has been accepted. If the calling task is cancelled, the remaining pulses
-    /// aren't sent. The name is cleared after a few seconds, unless the screen was written meanwhile.
-    /// - Throws: like ``vibrate(_:)``.
+    /// once the third pulse has been accepted; the pulses are a haptic playback (``isVibrating``) until the
+    /// remote reports the end of the last one. If the calling task is cancelled, the remaining pulses aren't
+    /// sent and the call throws ``XRCError/cancelled``. The name is cleared after a few seconds, unless the screen was written meanwhile.
+    /// - Throws: like ``vibrate(_:)``: ``XRCError/busy`` while a playback is in progress.
     public func identify() async throws(XRCError) {
         let current = try readyLink(for: .vibration)
+        let token = try haptics.reserveForIdentification()
+        defer { haptics.release(token) }
         let central = backend.central
         if current.capabilities.supports(.screenText), let name = selection?.name {
             screenWrites += 1
@@ -369,15 +366,22 @@ public final class XRCRemote {
             // Scheduled before the pulses, so that a failed pulse doesn't leave the name on the screen.
             scheduleIdentifyClear(epoch: current.epoch, shown: shown)
         }
-        let pulse = FreeHapticCodec.encode(level: 3, milliseconds: 100)
+        let pulseDuration: Duration = .milliseconds(100)
+        let pulse = Data(FreeHapticCodec.bytes(level: 3, milliseconds: 100))
+        try FreeHapticCodec.check(pulse, allowsSilentSteps: false)
+        let expected = XRCHapticDuration.nominal(identifyPulseInterval * 2 + pulseDuration
+                                                 + (haptics.capabilities.finalPulse ?? .zero))
         for index in 0..<3 {
             if index > 0 {
-                do { try await Task.sleep(for: identifyPulseInterval) } catch { return }
+                do { try await Task.sleep(for: identifyPulseInterval) } catch { throw .cancelled }
                 guard epoch == current.epoch else { throw .notConnected }
                 if maintenance?.isOpen == true { throw .busy }
             }
+            // Like play(_:): a cancelled task sends nothing more.
+            if Task.isCancelled { throw .cancelled }
             try await central.write(pulse, to: GATT.freeHaptic, on: current.id)
-            if epoch == current.epoch { delayScreenWrites(by: .milliseconds(100)) }
+            guard epoch == current.epoch else { throw .notConnected }
+            haptics.identificationPulseAccepted(pulse: pulseDuration, expected: expected, epoch: current.epoch)
         }
     }
 
@@ -385,6 +389,10 @@ public final class XRCRemote {
         let delay = identifyDisplayDuration
         Task { [weak self] in
             try? await Task.sleep(for: delay)
+            // Not during a vibration: firmware 2.1.x would handle the write only after it.
+            let haptics = self?.haptics
+            // A playback may start between the wake-up and this task's turn.
+            while let haptics, haptics.isBusy, !Task.isCancelled { await haptics.waitUntilIdle() }
             // Only if the same connection is up, no maintenance is in progress, and nothing else was written
             // to the screen meanwhile or is waiting to be.
             guard let self, self.epoch == token, self.screenWrites == shown, self.screenPending == nil,
@@ -406,7 +414,8 @@ public final class XRCRemote {
     /// Returns once the remote has accepted the text, which then becomes ``lastScreenText``. The remote
     /// never reports what its screen shows: see <doc:UsingTheScreen>.
     ///
-    /// Texts are written at least 200 ms apart, and not while a vibration requested through XRCKit plays.
+    /// Texts are written at least 200 ms apart, and not while a haptic playback requested through XRCKit is
+    /// in progress (firmware 2.1.x handles no command while it vibrates).
     /// When a text is still waiting for its turn as a newer one arrives, the newer one replaces it, and the
     /// waiting call throws ``XRCError/superseded``.
     /// - Throws: ``XRCError/superseded``; ``XRCError/notConnected`` if the connection ends before the text is
@@ -460,9 +469,16 @@ public final class XRCRemote {
             }
         }
         while !Task.isCancelled, screenPending != nil {
-            // Again after each wait: a vibration may have pushed the time back meanwhile.
-            while let next = screenNextWrite, backend.clock.now < next {
-                do { try await backend.clock.sleep(until: next) } catch { return }
+            // Again after each wait: a vibration may have started meanwhile.
+            while true {
+                if let next = screenNextWrite, backend.clock.now < next {
+                    do { try await backend.clock.sleep(until: next) } catch { return }
+                } else if haptics.isBusy {
+                    await haptics.waitUntilIdle()
+                    if Task.isCancelled { return }
+                } else {
+                    break
+                }
             }
             guard !Task.isCancelled, let request = screenPending else { return }
             screenPending = nil
@@ -512,20 +528,31 @@ public final class XRCRemote {
 
     /// The ready connection, if commands are accepted, and if it offers `feature`.
     private func readyLink(for feature: XRCFeature) throws(XRCError) -> Link {
+        let link = try commandLink()
+        guard link.capabilities.supports(feature) else { throw .unsupported(feature) }
+        return link
+    }
+
+    /// The ready connection, if commands are accepted.
+    func commandLink() throws(XRCError) -> Link {
         guard availability == .poweredOn || availability == .notStarted else { throw .bluetoothUnavailable(availability) }
         guard selection != nil else { throw .noSelection }
         guard let link, link.isReady else { throw .notConnected }
         if maintenance?.isOpen == true { throw .busy }
         guard link.generation != .unsupported else { throw .incompatibleFirmware }
-        guard link.capabilities.supports(feature) else { throw .unsupported(feature) }
         return link
     }
 
-    /// Attributes whose notifications the engine itself uses: inputs, and the sensors motion streams need.
-    var engineAttributes: Set<UUID> { motion.activeAttributes.union([GATT.event, GATT.inputEvents]) }
+    /// Attributes whose notifications the engine itself uses: inputs, the end of haptic playbacks, and the
+    /// sensors motion streams need.
+    var engineAttributes: Set<UUID> { motion.activeAttributes.union([GATT.event, GATT.inputEvents, GATT.playHaptic]) }
 
     func logMotion(_ message: String) {
         log?.notice("\(message, privacy: .public)")
+    }
+
+    func logHaptics(_ message: String) {
+        log?.error("\(message, privacy: .public)")
     }
 
     // MARK: Connection management
@@ -604,10 +631,8 @@ public final class XRCRemote {
     private func cancelTimers() {
         waitingTimer?.cancel()
         reconnectTask?.cancel()
-        vibrationTimer?.cancel()
         waitingTimer = nil
         reconnectTask = nil
-        vibrationTimer = nil
     }
 
     /// Ends the current connection's state. Never emits an event. A connection that was established is
@@ -621,7 +646,7 @@ public final class XRCRemote {
         link = nil
         isButtonPressed = nil
         isMagnetDetected = nil
-        isVibrating = false
+        haptics.connectionEnded()
         maintenance?.close()
         maintenance = nil
         hub.connectionEnded()
@@ -748,6 +773,8 @@ public final class XRCRemote {
         }
         if attribute == GATT.accelerometer || attribute == GATT.gyroscope {
             motion.received(value, from: attribute, at: receivedAt)
+        } else if attribute == GATT.playHaptic {
+            haptics.endReported(value)
         } else {
             inputReported(attribute, value: value, receivedAt: receivedAt)
         }

@@ -39,6 +39,10 @@ guarantees below, and that firmware accepts unsigned firmware updates.
 | Initial state of the button and magnet | Known only if the remote reported it pressed or present since it started; otherwise `nil` until it changes | Always known |
 | Events numbered (``XRCEvent/sequence``) | No: lost or duplicated notifications can't be detected | Yes |
 | Physical time (``XRCEvent/occurredAt``) | No | Not yet: requires clock synchronization, planned |
+| Vibrations and patterns (``XRCRemote/haptics``) | Yes; vibration steps without pauses, and the chip's effects with silent waits | Yes |
+| Silent pauses in vibration steps (``XRCFeature/vibrationPauses``) | No: the lowest level still vibrates; such patterns are refused | When the remote declares them (Capabilities bit 13) |
+| End of a playback | Reported (Play Haptic notification); a weak 20 ms pulse ends vibration steps | Reported |
+| Commands during a vibration | Accepted, then handled after it: XRCKit refuses haptics meanwhile and holds screen texts | Refused by the remote (busy) |
 | Button while the remote vibrates | Reported after the vibration ends: the firmware is busy meanwhile | Reported during the vibration |
 | Taps while the remote vibrates | Ignored by the firmware | Ignored by the firmware |
 | First touch of a double tap | Reported as a tap: held by XRCKit in ``XRCTapMode/exclusive`` | The same, unless the remote reports exclusive gestures itself |
@@ -67,3 +71,24 @@ XRCKit never makes up what a firmware doesn't report: no time, no sequence numbe
 - While the remote plays a vibration, its firmware doesn't read the button: a press during a vibration
   reaches the app after the vibration, with a short reception age. Keep vibrations short when the button
   matters.
+- While the remote plays a vibration, its firmware handles nothing else: commands written meanwhile wait in
+  a small queue (about ten messages, dropped silently when it is full) and run after it, late. XRCKit
+  therefore refuses new haptics until the remote reports the end of the playback, holds screen texts, and
+  never queues anything itself.
+- The remote keeps the last effect sequence it received, even across sleep. XRCKit always writes the whole
+  sequence before playing it, so the remote never plays what another app left.
+- Vibration steps end with a weak 20 ms pulse, and the lowest strength level still vibrates: no silent
+  pause can be expressed. Library effects and their waits are not affected. The drive amplitudes the
+  firmware asks of the motor (nominal, not measured):
+
+  | Strength | Drive amplitude |
+  | --- | --- |
+  | (lowest level, never sent by XRCKit) | 100 of 255, about 39 % |
+  | ``XRCVibration/Strength/light`` | 150 of 255, about 59 % |
+  | ``XRCVibration/Strength/medium`` | 200 of 255, about 78 % |
+  | ``XRCVibration/Strength/strong`` | 250 of 255, about 98 % |
+
+  The final 20 ms pulse plays at the lowest level. A pattern of vibration steps lasts at most 64 s (50
+  slots of 1.28 s), during which the remote handles nothing else.
+- No command can stop a playback. Effect 118 of the chip's library would play until the remote loses
+  power, which is why XRCKit never sends it.

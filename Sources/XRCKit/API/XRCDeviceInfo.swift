@@ -10,13 +10,16 @@ public struct XRCDeviceInfo: Hashable, Sendable {
     /// <doc:FirmwareCompatibility>): a newer firmware would be better. XRCKit doesn't know whether one is
     /// available; firmware is updated with the official XRC app.
     public let isUpdateRecommended: Bool
+    /// The remote notifies the end of each haptic playback (Play Haptic), and XRCKit receives it.
+    let reportsPlaybackEnd: Bool
 
     package init(firmwareVersion: String?, support: XRCFirmwareSupport, capabilities: XRCCapabilities,
-                 isUpdateRecommended: Bool) {
+                 isUpdateRecommended: Bool, reportsPlaybackEnd: Bool = false) {
         self.firmwareVersion = firmwareVersion
         self.support = support
         self.capabilities = capabilities
         self.isUpdateRecommended = isUpdateRecommended
+        self.reportsPlaybackEnd = reportsPlaybackEnd
     }
 }
 
@@ -79,9 +82,12 @@ public enum XRCFeature: Hashable, Sendable, CaseIterable, CustomStringConvertibl
     case tap
     /// Double-tap events.
     case doubleTap
-    /// Simple vibrations (``XRCRemote/vibrate(_:)``).
+    /// Vibrations and vibration patterns (``XRCRemote/vibrate(_:)``, ``XRCHaptics``).
     case vibration
-    /// Effects of the remote's haptic chip library (specific to the current hardware).
+    /// Silent pauses in vibration patterns (``XRCHapticStep/pause(_:)``). Announced by the remote (protocol
+    /// 2.2); firmware 2.1.x has no silent level.
+    case vibrationPauses
+    /// Effects of the remote's haptic chip library (``XRCHapticEffect``, specific to the current hardware).
     case hapticEffects
     /// Text on the remote's screen.
     case screenText
@@ -104,6 +110,7 @@ public enum XRCFeature: Hashable, Sendable, CaseIterable, CustomStringConvertibl
         case .tap: "tap"
         case .doubleTap: "double tap"
         case .vibration: "vibration"
+        case .vibrationPauses: "vibration pauses"
         case .hapticEffects: "haptic effects"
         case .screenText: "screen text"
         case .screenImage: "screen image"

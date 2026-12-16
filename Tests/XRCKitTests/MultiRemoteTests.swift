@@ -95,6 +95,7 @@ struct MultiRemoteTests {
     func noLeak() async throws {
         let world = SimulatedWorld()
         let a = world.add("XRC-0001", firmware: .legacy212)
+        a.finishesVibrationsAutomatically = true
         var h: Harness? = Harness(world: world)
         try await h!.select(a)
         let stream = h!.remote.events()

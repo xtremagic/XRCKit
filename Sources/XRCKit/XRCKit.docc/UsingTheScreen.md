@@ -83,8 +83,9 @@ proves the text is on the screen:
 Texts are written one at a time, at least 200 ms apart. The remote takes one command at a time from a
 small queue shared by every command, and reports neither when a text is drawn nor when it drops one: the
 interval is a safety margin chosen by XRCKit, not a measured limit of the remote. A text
-sent while a vibration requested with ``XRCRemote/vibrate(_:)`` or ``XRCRemote/identify()`` plays waits for
-its end, when the remote can draw again. When you send texts faster, for example on every keystroke, the
+sent while a playback requested through ``XRCRemote/haptics``, ``XRCRemote/vibrate(_:)`` or
+``XRCRemote/identify()`` is in progress waits for its end, as the remote reports it (or XRCKit's time limit,
+see <doc:UsingHaptics>), when the remote can draw again. When you send texts faster, for example on every keystroke, the
 latest one wins: a text still waiting when a
 newer one arrives isn't sent, and its call throws ``XRCError/superseded``. Treat that error as normal in a
 live preview:

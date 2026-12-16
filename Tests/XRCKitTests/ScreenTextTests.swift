@@ -254,7 +254,8 @@ struct ScreenCommandTests {
 
     @Test("identify() shows the name, then clears it; lastScreenText follows")
     func identify() async throws {
-        let (h, _) = try await connected()
+        let (h, a) = try await connected()
+        a.finishesVibrationsAutomatically = true
         try await h.remote.identify()
         #expect(h.remote.lastScreenText == (try XRCScreenText("XRC-0001")))
         try await Task.sleep(for: .milliseconds(300))
@@ -265,7 +266,8 @@ struct ScreenCommandTests {
 
     @Test("A text sent after identify() keeps its place: the name isn't cleared over it")
     func textAfterIdentify() async throws {
-        let (h, _) = try await connected()
+        let (h, a) = try await connected()
+        a.finishesVibrationsAutomatically = true
         try await h.remote.identify()
         let text = show(try XRCScreenText("7♥"), on: h.remote)
         try await Task.sleep(for: .milliseconds(300))   // identify's clear is due, a text is waiting
@@ -277,25 +279,42 @@ struct ScreenCommandTests {
         #expect(h.remote.lastScreenText == (try XRCScreenText("7♥")))
     }
 
-    @Test("A text waits for the end of a vibration requested through XRCKit, then the spacing applies")
+    @Test("A text waits for the end of a vibration requested through XRCKit, as the remote reports it")
     func vibrationHoldsText() async throws {
-        let (h, _) = try await connected()
+        let (h, a) = try await connected()
         try await h.remote.vibrate(XRCVibration(duration: .milliseconds(600)))
         let text = show(try XRCScreenText("K♠"), on: h.remote)
-        await h.advance(.milliseconds(599))
+        await h.advance(.milliseconds(700))
+        #expect(screenWrites(h).isEmpty)
+        a.finishVibration()
+        await h.settle()
+        #expect(await text.value == nil)
+        #expect(screenWrites(h) == ["K{S}"])
+        // A vibration requested while a text waits for its spacing holds it too.
+        let next = show(try XRCScreenText("Q♦"), on: h.remote)
+        await h.advance(.milliseconds(100))
+        try await h.remote.vibrate(XRCVibration(duration: .milliseconds(400)))
+        await h.advance(.milliseconds(400))
+        #expect(screenWrites(h) == ["K{S}"])
+        a.finishVibration()
+        await h.settle()
+        #expect(await next.value == nil)
+        #expect(screenWrites(h) == ["K{S}", "Q{D}"])
+    }
+
+    @Test("Without an end report, a text waits until XRCKit's time limit")
+    func textAfterTimeLimit() async throws {
+        let (h, a) = try await connected()
+        a.reportsPlaybackEnd = false
+        try await h.remote.vibrate(XRCVibration(duration: .milliseconds(600)))
+        let text = show(try XRCScreenText("K♠"), on: h.remote)
+        // 600 ms, the 20 ms final pulse of a remote without silent pauses, and the 1 s margin.
+        await h.advance(.milliseconds(1619))
         #expect(screenWrites(h).isEmpty)
         await h.advance(.milliseconds(1))
         #expect(await text.value == nil)
         #expect(screenWrites(h) == ["K{S}"])
-        // A vibration requested while a text waits pushes it back too.
-        let next = show(try XRCScreenText("Q♦"), on: h.remote)
-        await h.advance(.milliseconds(100))
-        try await h.remote.vibrate(XRCVibration(duration: .milliseconds(400)))
-        await h.advance(.milliseconds(399))
-        #expect(screenWrites(h) == ["K{S}"])
-        await h.advance(.milliseconds(1))
-        #expect(await next.value == nil)
-        #expect(screenWrites(h) == ["K{S}", "Q{D}"])
+        #expect(h.remote.haptics.lastPlayback?.end == .notReported)
     }
 
     @Test("A maintenance session refuses texts; its own screen writes make lastScreenText unknown")

@@ -18,6 +18,23 @@ enum SimulatedFirmware {
 
     static let legacy212 = SimulatedFirmware.legacy(version: "2.1.2")
     static let allFeatures: UInt32 = 0b1111_1111_1111
+    /// Protocol 2.2 with silent pauses (Capabilities bit 13).
+    static let v22WithPauses = SimulatedFirmware.v22(features: allFeatures | CapabilitiesRecord.vibrationPauses)
+}
+
+/// A haptic command a simulated remote received, decoded.
+enum SimulatedHapticCommand: Equatable {
+    /// Free Haptic: the steps, strength 0–3 and milliseconds.
+    case vibration([SimulatedStep])
+    /// Haptic Sequence: the 8 bytes written.
+    case sequence(Data)
+    /// Play Haptic.
+    case play
+
+    struct SimulatedStep: Equatable {
+        let level: UInt8
+        let milliseconds: Int
+    }
 }
 
 @MainActor
@@ -37,7 +54,26 @@ final class SimulatedRemote {
     /// Firmware 2.1.x: the Event value, `nil` until the first change since boot.
     private(set) var eventState: UInt8?
     /// Firmware 2.1.x: while a vibration plays, the firmware's loop is blocked: input notifications wait.
+    /// Protocol 2.2: a haptic write meanwhile is refused with `0x80` busy.
     private(set) var isVibrating = false
+    /// The haptic commands received, in order.
+    private(set) var hapticCommands: [SimulatedHapticCommand] = []
+    /// The sequencer's 8 bytes, kept by the remote between connections (firmware 2.1.x: RTC memory).
+    private(set) var storedSequence = Data([1, 0, 0, 0, 0, 0, 0, 0])
+    /// The sequences actually played: what the sequencer held when Play arrived.
+    private(set) var playedSequences: [Data] = []
+    /// Whether the remote notifies the end of a playback on Play Haptic (both generations do).
+    var reportsPlaybackEnd = true
+    /// Protocol 2.2 (§ 6.0): a haptic write during a vibration is refused with `0x80` busy. Off by default,
+    /// since simulated vibrations end only with ``finishVibration()``.
+    var rejectsHapticsWhileVibrating = false
+    /// Ends every vibration on its own, right after the command, for tests that aren't about playback.
+    var finishesVibrationsAutomatically = false
+    /// Called after each accepted write, with its attribute.
+    var afterWrite: ((UUID) -> Void)?
+    /// Notifications sent by `afterWrite` reach the app before the write returns (Core Bluetooth can deliver
+    /// a notification before the write response).
+    var notifiesBeforeWriteReturns = false
     private var heldNotifications: [(UUID, Data)] = []
     /// Error returned by the next write (then cleared).
     var nextWriteError: XRCError?
@@ -141,9 +177,11 @@ final class SimulatedRemote {
         returnToRange()
     }
 
-    /// Firmware 2.1.x: the vibration in progress ends; input notifications held meanwhile are sent.
+    /// The vibration in progress ends: the remote reports it on Play Haptic, then (firmware 2.1.x) sends the
+    /// input notifications held meanwhile.
     func finishVibration() {
         isVibrating = false
+        if reportsPlaybackEnd { world?.notify(from: self, attribute: GATT.playHaptic, value: Data([0])) }
         let held = heldNotifications
         heldNotifications = []
         for (attribute, value) in held { world?.notify(from: self, attribute: attribute, value: value) }
@@ -181,9 +219,39 @@ final class SimulatedRemote {
         InputEventRecord(kind: .button, state: pressed, sequence: sequence, bootID: bootID).data()
     }
 
+    private func startVibration() {
+        isVibrating = true
+        if finishesVibrationsAutomatically {
+            Task { @MainActor [weak self] in self?.finishVibration() }
+        }
+    }
+
+    /// The error a write gets from the remote itself (protocol 2.2: `0x80` busy during a vibration).
+    func refusal(of attribute: UUID) -> XRCError? {
+        guard case .v22 = firmware, rejectsHapticsWhileVibrating, isVibrating,
+              [GATT.freeHaptic, GATT.hapticSequence, GATT.playHaptic].contains(attribute) else { return nil }
+        return .busy
+    }
+
     /// Called by the central for every accepted write.
     func received(_ data: Data, on attribute: UUID) {
-        if isLegacy, attribute == GATT.freeHaptic { isVibrating = true }
+        switch attribute {
+        case GATT.freeHaptic:
+            hapticCommands.append(.vibration(FreeHapticCodec.decode(data).map { .init(level: $0.level, milliseconds: $0.milliseconds) }))
+            startVibration()
+        case GATT.hapticSequence:
+            hapticCommands.append(.sequence(data))
+            // Firmware 2.1.x copies the bytes written over the previous ones.
+            var bytes = [UInt8](storedSequence)
+            for (index, byte) in data.prefix(8).enumerated() { bytes[index] = byte }
+            storedSequence = Data(bytes)
+        case GATT.playHaptic where data.first == 0x01:
+            hapticCommands.append(.play)
+            playedSequences.append(storedSequence)
+            startVibration()
+        default:
+            break
+        }
     }
 
     /// Notifies an arbitrary attribute (maintenance tests). Held while a 2.1.x vibration plays.
@@ -361,8 +429,11 @@ final class SimulatedCentral: XRCCentral {
             throw error
         }
         if let error = remote.writeErrors[attribute] { throw error }
+        if let error = remote.refusal(of: attribute) { throw error }
         writes.append((id, attribute, data))
         remote.received(data, on: attribute)
+        remote.afterWrite?(attribute)
+        if remote.notifiesBeforeWriteReturns { await Task.yield() }
     }
 
     func setNotifications(_ enabled: Bool, for attribute: UUID, on id: UUID) async throws(XRCError) {

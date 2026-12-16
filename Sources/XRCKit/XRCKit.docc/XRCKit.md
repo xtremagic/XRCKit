@@ -57,7 +57,19 @@ what the connected remote offers; a feature it lacks is refused with ``XRCError/
 - ``XRCEventTime``
 - ``XRCEventSequence``
 - ``XRCTapMode``
+
+### Haptics
+
+- <doc:UsingHaptics>
+- ``XRCHaptics``
+- ``XRCHapticPattern``
 - ``XRCVibration``
+- ``XRCHapticStep``
+- ``XRCHapticEffectStep``
+- ``XRCHapticEffect``
+- ``XRCHapticPlayback``
+- ``XRCHapticDuration``
+- ``XRCHapticCapabilities``
 
 ### Screen
 

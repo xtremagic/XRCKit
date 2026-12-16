@@ -107,6 +107,9 @@ Commands return once the remote has accepted them, and throw ``XRCError``: for e
 ``XRCError/notConnected`` while the remote is away, or ``XRCError/unsupported(_:)`` if the remote's firmware
 doesn't offer the feature (see <doc:FirmwareCompatibility>).
 
+Patterns, the haptic chip's effects and the playback state are in ``XRCRemote/haptics``: see
+<doc:UsingHaptics>.
+
 When several remotes are around, ``XRCRemote/identify()`` lets the user check which one the app uses: it
 shows the remote's name on its screen and pulses three times.
 

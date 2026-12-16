@@ -50,14 +50,23 @@ struct ProtocolTests {
 
     @Test("Free Haptic: strength in bits 7–6, 20 ms steps, long durations split, never the end marker")
     func freeHaptic() {
-        #expect(FreeHapticCodec.encode(level: 2, milliseconds: 200) == Data([0x89]))
-        #expect(FreeHapticCodec.encode(level: 1, milliseconds: 20) == Data([0x40]))
-        #expect(FreeHapticCodec.encode(level: 3, milliseconds: 1280) == Data([0xFF]))
-        #expect(FreeHapticCodec.encode(level: 3, milliseconds: 1500) == Data([0xFF, 0xCA]))
-        #expect(FreeHapticCodec.encode(level: 2, milliseconds: 30) == Data([0x81]))   // rounded to 40 ms
-        #expect(FreeHapticCodec.encode(level: 2, milliseconds: 29) == Data([0x80]))   // rounded to 20 ms
-        for ms in stride(from: 1, through: 2000, by: 7) {
-            #expect(!FreeHapticCodec.encode(level: 1, milliseconds: ms).contains(0))
+        #expect(FreeHapticCodec.bytes(level: 2, milliseconds: 200) == [0x89])
+        #expect(FreeHapticCodec.bytes(level: 1, milliseconds: 20) == [0x40])
+        #expect(FreeHapticCodec.bytes(level: 3, milliseconds: 1280) == [0xFF])
+        #expect(FreeHapticCodec.bytes(level: 3, milliseconds: 1500) == [0xFF, 0xCA])
+        for ms in stride(from: 20, through: 64_000, by: 20) {
+            let bytes = FreeHapticCodec.bytes(level: 1, milliseconds: ms)
+            #expect(!bytes.contains(0))
+            #expect(bytes.count == FreeHapticCodec.byteCount(milliseconds: ms))
+            #expect(FreeHapticCodec.decode(Data(bytes)).reduce(0) { $0 + $1.milliseconds } == ms)
+        }
+        // A pause is never split into a 20 ms piece, which would be the end marker.
+        #expect(FreeHapticCodec.bytes(level: 0, milliseconds: 1300) == [0x3E, 0x01])
+        for ms in stride(from: 40, through: 64_000, by: 20) {
+            let bytes = FreeHapticCodec.bytes(level: 0, milliseconds: ms)
+            #expect(!bytes.contains(0))
+            #expect(bytes.count == FreeHapticCodec.byteCount(milliseconds: ms))
+            #expect(FreeHapticCodec.decode(Data(bytes)).reduce(0) { $0 + $1.milliseconds } == ms)
         }
     }
 

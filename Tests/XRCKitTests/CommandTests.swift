@@ -24,28 +24,43 @@ struct CommandTests {
         #expect(h.central.writes[0].id == a.id)
         #expect(h.central.writes[0].attribute == GATT.freeHaptic)
         #expect(h.central.writes[0].data == Data([0xFF, 0xCA]))
-        #expect(XRCVibration.standard.encoded == Data([0x89]))
-        #expect(XRCVibration.short.encoded == Data([0x83]))
-        #expect(XRCVibration.long.encoded == Data([0xDD]))
-        #expect(try XRCVibration(strength: .light, duration: .milliseconds(20)).encoded == Data([0x40]))
+        let presets: [(XRCVibration, UInt8)] = [(.standard, 0x89), (.short, 0x83), (.long, 0xDD),
+                                                (try XRCVibration(strength: .light, duration: .milliseconds(20)), 0x40)]
+        for (vibration, byte) in presets {
+            a.finishVibration()
+            await h.settle()
+            try await h.remote.vibrate(vibration)
+            #expect(h.central.writes.last?.data == Data([byte]))
+        }
     }
 
-    @Test("isVibrating lasts for the requested duration")
+    @Test("isVibrating lasts until the remote reports the end")
     func isVibrating() async throws {
-        let (h, _) = try await connected()
+        let (h, a) = try await connected()
         try await h.remote.vibrate(XRCVibration(duration: .milliseconds(40)))
         #expect(h.remote.isVibrating)
-        try await Task.sleep(for: .milliseconds(150))
+        await h.advance(.milliseconds(500))
+        #expect(h.remote.isVibrating)
+        a.finishVibration()
+        await h.settle()
         #expect(!h.remote.isVibrating)
+        #expect(h.remote.haptics.lastPlayback?.end == .reported)
     }
 
-    @Test("Vibration durations are validated")
+    @Test("Vibration durations are validated, never rounded")
     func vibrationValidation() throws {
         #expect(throws: XRCError.self) { try XRCVibration(duration: .milliseconds(19)) }
         #expect(throws: XRCError.self) { try XRCVibration(duration: .milliseconds(2001)) }
         #expect(throws: XRCError.self) { try XRCVibration(duration: .zero) }
+        #expect(throws: XRCError.self) { try XRCVibration(duration: .milliseconds(30)) }
+        #expect(throws: XRCError.self) { try XRCVibration(duration: .microseconds(40_500)) }
         _ = try XRCVibration(duration: .milliseconds(20))
         _ = try XRCVibration(duration: .seconds(2))
+        #expect(XRCVibration.playableDuration(nearestTo: .milliseconds(30)) == .milliseconds(40))
+        #expect(XRCVibration.playableDuration(nearestTo: .milliseconds(29)) == .milliseconds(20))
+        #expect(XRCVibration.playableDuration(nearestTo: .zero) == .milliseconds(20))
+        #expect(XRCVibration.playableDuration(nearestTo: .seconds(5)) == .seconds(2))
+        #expect(try XRCVibration(duration: XRCVibration.playableDuration(nearestTo: .milliseconds(251))).duration == .milliseconds(260))
     }
 
     @Test("Commands without a selection or a connection are refused")
@@ -70,6 +85,7 @@ struct CommandTests {
         #expect(!h.remote.isVibrating)
         a.nextWriteError = .communicationFailed("ATT error 14")
         await #expect(throws: XRCError.communicationFailed("ATT error 14")) { try await h.remote.identify() }
+        #expect(!h.remote.haptics.isBusy)
         try await h.remote.vibrate()
         #expect(h.remote.isVibrating)
     }
@@ -77,7 +93,8 @@ struct CommandTests {
     @Test("identify() shows the name, pulses three times, then clears its text",
           arguments: [SimulatedFirmware.v22(), .legacy212])
     func identify(firmware: SimulatedFirmware) async throws {
-        let (h, _) = try await connected(firmware)
+        let (h, a) = try await connected(firmware)
+        a.finishesVibrationsAutomatically = true
         try await h.remote.identify()
         let pulse = Data([0xC4])
         #expect(h.central.writes.map(\.attribute) == [GATT.screenText, GATT.freeHaptic, GATT.freeHaptic, GATT.freeHaptic])
@@ -89,7 +106,8 @@ struct CommandTests {
 
     @Test("identify() without a screen only pulses")
     func identifyWithoutScreen() async throws {
-        let (h, _) = try await connected(.v22(features: SimulatedFirmware.allFeatures & ~CapabilitiesRecord.screenText))
+        let (h, a) = try await connected(.v22(features: SimulatedFirmware.allFeatures & ~CapabilitiesRecord.screenText))
+        a.finishesVibrationsAutomatically = true
         try await h.remote.identify()
         #expect(h.central.writes.map(\.attribute) == [GATT.freeHaptic, GATT.freeHaptic, GATT.freeHaptic])
     }
@@ -97,6 +115,7 @@ struct CommandTests {
     @Test("identify() doesn't clear the screen on another connection")
     func identifyAcrossReconnection() async throws {
         let (h, a) = try await connected()
+        a.finishesVibrationsAutomatically = true
         h.remote.identifyDisplayDuration = .milliseconds(150)
         try await h.remote.identify()
         a.leaveRange()
@@ -110,7 +129,8 @@ struct CommandTests {
 
     @Test("identify() doesn't clear text written after it")
     func identifyKeepsLaterText() async throws {
-        let (h, _) = try await connected()
+        let (h, a) = try await connected()
+        a.finishesVibrationsAutomatically = true
         h.remote.identifyDisplayDuration = .milliseconds(80)
         try await h.remote.identify()
         let session = try await h.remote.beginMaintenanceSession()
@@ -132,7 +152,8 @@ struct CommandTests {
 
     @Test("identify() stops pulsing when a maintenance session opens")
     func identifyYieldsToMaintenance() async throws {
-        let (h, _) = try await connected()
+        let (h, a) = try await connected()
+        a.finishesVibrationsAutomatically = true
         h.remote.identifyPulseInterval = .milliseconds(60)
         let remote = h.remote
         let identify = Task { @MainActor () -> XRCError? in

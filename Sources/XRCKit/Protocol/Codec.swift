@@ -54,6 +54,8 @@ struct CapabilitiesRecord: Equatable {
     static let buttonHeldMarker: UInt32 = 1 << 11
     /// The remote reports exclusive gestures: a double tap is never preceded by a tap for its first touch.
     static let exclusiveTaps: UInt32 = 1 << 12
+    /// Free Haptic strength 0 is silent and sequences end silently: vibration patterns may hold pauses.
+    static let vibrationPauses: UInt32 = 1 << 13
 
     init?(_ data: Data) {
         let bytes = [UInt8](data)
@@ -140,24 +142,125 @@ struct InputEventRecord: Equatable {
     }
 }
 
-/// Free Haptic (2.1.x and 2.2): one byte per step, strength in bits 7–6, duration `(bits 5–0) × 20 + 20` ms;
-/// `0x00` ends the sequence. The firmware turns the strength bits 0–3 into the drive levels 100, 150, 200
-/// and 250 (of 255): there is no silent step. XRCKit uses 1–3.
+/// Free Haptic (2.1.x and 2.2): 1 to 50 bytes, one per step: strength in bits 7–6, duration
+/// `(bits 5–0) × 20 + 20` ms. A `0x00` byte ends the sequence early, so it is never written.
+///
+/// Firmware 2.1.x drives the motor at `strength × 50 + 100` of 255: 100, 150, 200 and 250. Strength 0 is a
+/// weak vibration, not a silence, and every sequence ends with an extra 20 ms step at strength 0. XRCKit
+/// writes strength 0 only to a remote that announces silent pauses (protocol 2.2, Capabilities bit 13).
 enum FreeHapticCodec {
-    static let step: Duration = .milliseconds(20)
-    static let longestStep = 1280
+    static let resolution = 20
+    static let longestByte = 1280
+    static let maximumBytes = 50
+    /// The shortest pause: a 20 ms pause would be the byte `0x00`, which ends the sequence.
+    static let shortestPause = 40
+    /// The step firmware without silent pauses adds after the last one.
+    static let finalPulse = 20
 
-    /// One or more steps of the same strength covering `milliseconds`, rounded to the nearest 20 ms.
-    static func encode(level: UInt8, milliseconds: Int) -> Data {
-        precondition((1...3).contains(level), "levels 1–3 only")
-        var remaining = max(20, (milliseconds + 10) / 20 * 20)
+    /// The bytes of one step: level 0 (a silent pause) or 1–3, for `milliseconds`, a multiple of 20 from
+    /// 20 ms (40 ms for level 0). Long steps take several bytes; a pause is never split into a 20 ms piece.
+    static func bytes(level: UInt8, milliseconds: Int) -> [UInt8] {
+        precondition(level <= 3 && milliseconds % resolution == 0, "level 0–3, multiples of 20 ms")
+        precondition(milliseconds >= (level == 0 ? shortestPause : resolution), "step too short")
+        var remaining = milliseconds
         var bytes: [UInt8] = []
         while remaining > 0 {
-            let part = min(longestStep, remaining)
-            bytes.append(level << 6 | UInt8(part / 20 - 1))
+            var part = min(longestByte, remaining)
+            if level == 0, remaining - part == resolution { part -= resolution }
+            bytes.append(level << 6 | UInt8(part / resolution - 1))
             remaining -= part
         }
+        return bytes
+    }
+
+    /// The number of bytes a step of `milliseconds` takes: one per started 1.28 s.
+    static func byteCount(milliseconds: Int) -> Int {
+        (milliseconds + longestByte - 1) / longestByte
+    }
+
+    /// The last check before a write, whatever built the bytes: 1–50 bytes, no `0x00`, and strength 0 only
+    /// for a remote whose strength 0 is silent.
+    static func check(_ data: Data, allowsSilentSteps: Bool) throws(XRCError) {
+        guard (1...maximumBytes).contains(data.count) else {
+            throw .invalidArgument("a vibration pattern takes 1 to 50 bytes, not \(data.count)")
+        }
+        guard !data.contains(0) else {
+            throw .invalidArgument("the byte 0 would end the vibration pattern early")
+        }
+        guard allowsSilentSteps || data.allSatisfy({ $0 >> 6 != 0 }) else {
+            throw .unsupported(.vibrationPauses)
+        }
+    }
+
+    /// The steps of a value, in the order played (simulated remotes and tests).
+    static func decode(_ data: Data) -> [(level: UInt8, milliseconds: Int)] {
+        data.prefix { $0 != 0 }.map { ($0 >> 6, Int($0 & 0x3F) * resolution + resolution) }
+    }
+}
+
+/// Haptic Sequence (2.1.x and 2.2): the 8 slots of the haptic chip's sequencer (Texas Instruments DRV2605L,
+/// LRA library). Play Haptic (`0x01`) plays them.
+///
+/// Two kinds of values share these bytes and must not be confused:
+/// - effect identifiers, the library's effect numbers 1–123 (``XRCHapticEffect``);
+/// - protocol bytes: `0` ends the sequence (and pads it to 8 bytes), and bit 7 set is a wait of
+///   `(byte − 128) × 10` ms.
+///
+/// Effect 118 plays until it is stopped, and no firmware so far can stop it: firmware 2.1.x waits for the end
+/// of a sequence with no time limit, so the remote would stop handling Bluetooth and its inputs, motor on,
+/// until it loses power. 124–127 aren't effects. XRCKit never writes them, whatever built the sequence.
+/// Firmware 2.1.x keeps the bytes of an earlier, longer write: XRCKit always writes 8 bytes.
+enum HapticSequenceCodec {
+    static let slotCount = 8
+    static let waitResolution = 10
+    static let longestWait = 1270
+
+    /// True for the effect identifiers XRCKit never sends: 118 and 124–127.
+    static func isForbiddenEffect(_ byte: UInt8) -> Bool {
+        byte == 118 || (124...127).contains(byte)
+    }
+
+    static func encode(_ steps: [XRCHapticEffectStep]) -> Data {
+        var bytes = steps.map(\.byte)
+        bytes += Array(repeating: 0, count: max(0, slotCount - bytes.count))
         return Data(bytes)
+    }
+
+    /// The last check before a write, whatever built the bytes: 8 bytes; before the first `0`, only effects
+    /// 1–123 other than 118, and waits; after it, only `0`; at least one effect.
+    static func check(_ data: Data) throws(XRCError) {
+        guard data.count == slotCount else {
+            throw .invalidArgument("a haptic sequence takes exactly 8 bytes, not \(data.count)")
+        }
+        let bytes = [UInt8](data)
+        let end = bytes.firstIndex(of: 0) ?? slotCount
+        guard bytes[end...].allSatisfy({ $0 == 0 }) else {
+            throw .invalidArgument("only 0 may follow the end of a haptic sequence")
+        }
+        var effects = 0
+        for byte in bytes[..<end] where byte & 0x80 == 0 {
+            if byte == 118 {
+                throw .invalidArgument("effect 118 plays until it is stopped and the remote can't stop it")
+            }
+            guard byte <= 123 else { throw .invalidArgument("\(byte) isn't an effect of the library") }
+            effects += 1
+        }
+        guard effects > 0 else { throw .invalidArgument("a haptic sequence needs at least one effect") }
+    }
+
+    /// The steps of a value, before its end (simulated remotes and tests); `nil` if it holds a byte that
+    /// isn't an effect XRCKit offers.
+    static func decode(_ data: Data) -> [XRCHapticEffectStep]? {
+        var steps: [XRCHapticEffectStep] = []
+        for byte in data.prefix(while: { $0 != 0 }) {
+            if byte & 0x80 != 0 {
+                steps.append(.wait(.milliseconds(Int(byte & 0x7F) * waitResolution)))
+            } else {
+                guard let effect = try? XRCHapticEffect(number: Int(byte)) else { return nil }
+                steps.append(.effect(effect))
+            }
+        }
+        return steps
     }
 }
 
