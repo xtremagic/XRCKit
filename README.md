@@ -2,9 +2,9 @@
 
 XRCKit is a Swift package for using an **XRC** Bluetooth LE remote in an iOS app: let the user choose
 their remote, stay connected to it, receive its button presses, make it vibrate, show texts and images on
-its screen and follow its motion.
+its screen and follow its motion, including its turns.
 
-> **Status: 0.2.0, a pre-release.** The API may change before 1.0. XRCKit works with remotes running
+> **Status: 0.3.0, a pre-release.** The API may change before 1.0. XRCKit works with remotes running
 > firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements yet; see
 > `device` for what the connected remote offers. Only part of XRCKit has been checked on a real remote so
 > far (see [Firmware Compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md)); the rest is
@@ -16,7 +16,8 @@ its screen and follow its motion.
   another remote while the chosen one is away.
 - Two ways to choose a remote: the system accessory picker (AccessorySetupKit), or your own list of
   nearby remotes (Core Bluetooth). Chosen automatically from your app's Info.plist.
-- Remembers the selection and reconnects to it, and only to it.
+- Remembers the selection and connects to it automatically, and only to it; `disconnect()`, `pause()` and
+  `forget()` for apps that share the remote or let it sleep.
 - Button, magnet, tap and double-tap events, as `AsyncStream`s, with any number of independent
   subscribers; one event per gesture (a double tap never preceded by a tap), or taps as reported; states
   known without being mistaken for events; no replay after a reconnection.
@@ -32,6 +33,9 @@ its screen and follow its motion.
   replayed after a reconnection.
 - Accelerometer and gyroscope readings in physical units and in the remote's axes, and the remote's tilt
   (face up, face down, on a side…) with hysteresis; sensors subscribed only while a stream needs them.
+- **Experimental:** quarter and half turns of the remote, recognized from its gyroscope with calibrated
+  presets (Standard, Strict, Sensitive), and the angle turned relative to a reference, with the gyroscope's
+  offset removed at rest.
 - Works with firmware 2.1.x and the 2.2 protocol: firmware version, capabilities, and honest limits for
   older firmware (no made-up time, sequence number or state).
 - Several remotes at once, one `XRCRemote` each.
@@ -53,7 +57,7 @@ Add the package to your app with Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.2.0")),
+    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.3.0")),
 ],
 targets: [
     .target(name: "MyApp", dependencies: ["XRCKit"]),
@@ -67,13 +71,13 @@ targets: [
 XRCKitTesting depends on XRCKit, never the reverse: an app that links only XRCKit contains no
 simulation code.
 
-Before 1.0, a minor version may break the API: `.upToNextMinor` keeps your app on 0.2.x.
+Before 1.0, a minor version may break the API: `.upToNextMinor` keeps your app on 0.3.x.
 
 ## Versions
 
 Three version numbers are independent:
 
-- **XRCKit**, this package: Semantic Versioning, tags `vX.Y.Z`; this release is 0.2.0. Changes are listed
+- **XRCKit**, this package: Semantic Versioning, tags `vX.Y.Z`; this release is 0.3.0. Changes are listed
   in [CHANGELOG.md](CHANGELOG.md).
 - **The remote's firmware**: 2.1.x today, and the 2.2 protocol. XRCKit reads it at each connection
   (`device.firmwareVersion`, `device.support`); see
@@ -93,8 +97,7 @@ struct MyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(remote: remote)
-                .task { remote.start() }   // reconnects to the remembered remote, if any
+            ContentView(remote: remote)   // reconnects to the remembered remote, if any
         }
     }
 }
@@ -182,10 +185,27 @@ try await remote.screen.clear()
 See [Using screen images](Sources/XRCKit/XRCKit.docc/UsingScreenImages.md) for placement, conversion,
 previews and transfers.
 
+### Motion
+
+```swift
+for await orientation in remote.motion.orientationChanges() {   // tilt, from the accelerometer
+    if orientation.position == .faceDown { reveal() }
+}
+
+for await turn in remote.motion.turns() {                       // experimental: turns, from the gyroscope
+    if turn.size == .quarter, turn.direction == .clockwise { nextCard() }
+}
+```
+
+Turn recognition is experimental: its thresholds come from one calibration on one remote. See
+[Detecting turns](Sources/XRCKit/XRCKit.docc/DetectingTurns.md).
+
 ## Documentation
 
 - [Getting Started](Sources/XRCKit/XRCKit.docc/GettingStarted.md): setup, Info.plist, selection.
 - [Choosing a remote](Sources/XRCKit/XRCKit.docc/ChoosingARemote.md): the two selection modes.
+- [Staying connected](Sources/XRCKit/XRCKit.docc/StayingConnected.md): automatic connection, disconnect,
+  pause and forget, sharing the remote, background use.
 - [Events and timing](Sources/XRCKit/XRCKit.docc/EventsAndTiming.md): what event streams guarantee.
 - [Using haptics](Sources/XRCKit/XRCKit.docc/UsingHaptics.md): vibrations, patterns, effects, playback,
   interruptions.
@@ -193,6 +213,8 @@ previews and transfers.
 - [Using screen images](Sources/XRCKit/XRCKit.docc/UsingScreenImages.md): converting pictures, previews,
   transfers.
 - [Using motion](Sources/XRCKit/XRCKit.docc/UsingMotion.md): axes, units, rate, orientation, energy.
+- [Detecting turns](Sources/XRCKit/XRCKit.docc/DetectingTurns.md): turn recognition and relative rotation
+  (experimental), their presets and limits.
 - [Firmware compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md): supported firmware and
   their guarantees.
 - XRCKitTesting: [Quick start](Sources/XRCKitTesting/XRCKitTesting.docc/QuickStart.md),
@@ -205,7 +227,7 @@ previews and transfers.
 
 [`Examples/XRCDemo`](Examples/XRCDemo/README.md) is an iOS app built on XRCKit's public API: choosing and
 connecting a remote, live events, the event log, haptics (vibrations, patterns, effects, a pattern editor)
-and `identify()`, screen texts and images, and motion. Its **Virtual Remote** mode runs on the iOS
+and `identify()`, screen texts and images, motion and turns. Its **Virtual Remote** mode runs on the iOS
 Simulator, without hardware or Bluetooth: a panel plays the remote's button, magnet, taps, orientation and
 range, and shows its screen and vibrations. Open `Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package
 from this repository.
@@ -244,4 +266,7 @@ shouldn't use it.
 
 ## License
 
-The license hasn't been chosen yet. Until a `LICENSE` file is added, no license is granted.
+XRCKit is available under the [Apache License 2.0](LICENSE). Copyright 2026 Xtremagic; see [NOTICE](NOTICE).
+
+The license covers the code, not the names: it grants no right to use the names XRC and Xtremagic, or their
+logos, beyond describing the origin of the software (section 6 of the license).

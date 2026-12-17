@@ -4,6 +4,58 @@ All notable changes to XRCKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
+## [0.3.0] — 2026-12-18
+
+Tested on the Mac and on the iOS Simulator with virtual remotes. On a real remote (firmware 2.1.2, one
+prototype, iPhone XS Max with iOS 18.7): automatic connection, the corrected motion axes, and the turn
+recognition algorithm, through the example app's Debug tools and a calibration of 53 recorded gestures
+replayed offline. `XRCMotion.turns(settings:)` itself is tested in simulation.
+
+### Added
+
+- The Apache License 2.0 (`LICENSE`, `NOTICE`).
+- **Experimental:** turn recognition. `XRCMotion.turns(settings:)` reports each quarter or half turn of the
+  remote around the vertical (`XRCTurn`: direction, angle, size, times, peak speed, flatness), shortly after
+  the remote stops. `XRCTurnSettings` has three presets from the calibration: `.standard` (the default, turns
+  from 60°), `.strict` and `.sensitive` (turns from 20°). `XRCTurnDetector` runs the same recognition on
+  readings you provide. See the Detecting Turns article.
+- **Experimental:** `XRCRotationTracker`, the angle turned around the vertical since a reference, with the
+  gyroscope's offset measured whenever the remote is still for a second and removed.
+- `XRCConfiguration.connectsAutomatically` (default true): an `XRCRemote` that remembers a remote
+  connects to it as soon as it is created, as if the app called `start()`, unless the app disconnected it
+  with `disconnect()`. Only the remembered remote is connected; the system picker is never shown. The
+  connection starts on the next turn of the main actor, so an instance discarded at once (a SwiftUI view's
+  initial value evaluated again) never uses Bluetooth.
+- `pause()` and `resume()`: let go of the remote for a while without remembering it, for example while the
+  app is in the background, so that the remote can go to sleep or serve another app or iPhone. `resume()`
+  never overrides `disconnect()`.
+- The Staying Connected article: automatic connection, disconnect, pause and forget, sharing the remote with
+  other apps and devices, background use and energy.
+
+### Changed
+
+- **Behavior change:** creating an `XRCRemote` that remembers a remote now connects to it. Set
+  `connectsAutomatically` to false to keep 0.2's behavior (nothing until `start()`). An app that called
+  `start()` at launch should stop doing so: `start()` now also cancels a remembered `disconnect()`.
+- `disconnect()` is remembered between launches with the selection: the remote isn't connected
+  automatically until `start()` or a new selection. A lost connection, the end of the app or a Bluetooth
+  outage is never taken as a disconnection. `start()`, a new selection and `forget()` clear it.
+- `waitUntilConnected(timeout:)` also waits when the connection planned at creation hasn't begun yet.
+- The selection record keeps its key and format: records written by 0.1 and 0.2 are read unchanged, and
+  0.2 still reads the records 0.3 writes.
+
+### Fixed
+
+- **Motion axes (behavior change):** the remote's face is now the side with its screen. With the screen up,
+  the chip reads +1 g on Z: XRCKit 0.2 reported that as face down, because its axes came from a prototype
+  without a screen. The remote's axes are now the chip's: `x` and `z` of `XRCMotionSample.value`,
+  `XRCOrientation.up` and rotation rates change sign compared with 0.2, face up and face down are no longer
+  swapped, and neither are the left and right sides; roll is 0 with the screen up. Pitch is unchanged.
+  Virtual remotes send the same readings as a real XRC.
+- Core Bluetooth no longer logs an API misuse about `centralManager(_:willRestoreState:)` when state
+  restoration is off: only a central created with a restore identifier implements it. Restoration, when
+  turned on with `restoresConnectionInBackground`, works as before.
+
 ## [0.2.0] — 2026-12-16
 
 A pre-release for early integration, before 1.0. Tested on the Mac and on iOS 26.5 and 27.2 Simulators,
