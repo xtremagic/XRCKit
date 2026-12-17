@@ -4,6 +4,11 @@ struct RootView: View {
     @Bindable var session: DemoSession
     @Environment(\.scenePhase) private var scenePhase
 
+    /// `text.rectangle` exists from iOS 26 (SF Symbols 7); iOS 18 shows no icon for an unknown name.
+    static var screenSymbol: String {
+        if #available(iOS 26, *) { "text.rectangle" } else { "text.below.photo" }
+    }
+
     var body: some View {
         let model = session.model
         TabView {
@@ -16,7 +21,7 @@ struct RootView: View {
             Tab("Haptics", systemImage: "waveform") {
                 HapticsScreen(model: model)
             }
-            Tab("Screen", systemImage: "text.rectangle") {
+            Tab("Screen", systemImage: Self.screenSymbol) {
                 ScreenTab(model: model)
             }
             Tab("Motion", systemImage: "gyroscope") {
@@ -40,9 +45,9 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: model.sceneBecame("active")
-            case .inactive: model.sceneBecame("inactive")
-            case .background: model.sceneBecame("in background")
+            case .active: session.sceneChanged(to: .active)
+            case .inactive: session.sceneChanged(to: .inactive)
+            case .background: session.sceneChanged(to: .background)
             @unknown default: break
             }
         }

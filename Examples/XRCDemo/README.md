@@ -54,19 +54,25 @@ virtual remote proves nothing about a real one.
 
 | Tab | Content | XRCKit API |
 | --- | --- | --- |
-| Remote | Bluetooth state, Choose Remote…, Connect, Disconnect, Forget, firmware version and support, capabilities, Identify Remote | `availability`, `select()`, `start()`, `disconnect()`, `forget()`, `connectionState`, `selection`, `device`, `lastDisconnection`, `identify()`, `isVibrating` |
+| Remote | Bluetooth state, connection status, Choose Remote…, Connect, Disconnect, Forget, Auto Connect, Release in Background, firmware version and support, capabilities, Identify Remote | `availability`, `select()`, `start()`, `disconnect()`, `pause()`, `resume()`, `forget()`, `connectsAutomatically`, `connectionState`, `selection`, `device`, `lastDisconnection`, `identify()`, `isVibrating` |
 | Live Events | The button (pressed, released or unknown), the magnet, taps and double taps, a counter per event; the tap mode (Exclusive or Immediate) | `isButtonPressed`, `isMagnetDetected`, `events(maximumAge:taps:)`, `XRCTapMode` |
-| Haptics | Playback state and how the last one ended; a vibration (strength, duration); the 15 predefined patterns with their timeline and length, marked when the remote can't play them; a pattern editor (vibration steps or library effects: add, delete, reorder, slots or steps used, timeline, XRCKit's reasons for a refusal); the effect library by family, searchable; the remote's haptic capabilities | `haptics`, `play(_:)`, `current`, `lastPlayback`, `capabilities`, `supports(_:)`, `version(of:)`, `expectedDuration(of:)`, `XRCHapticPattern`, `XRCHapticStep`, `XRCHapticEffectStep`, `XRCHapticEffect`, `XRCVibration` |
+| Haptics | In the order a newcomer discovers them: the playback in progress and how the last one ended; a vibration (strength, duration, and the playback's total with the firmware's end pulse); the effect library by family, searchable, where tapping an effect plays it and Add appends it to the pattern; a pattern editor (vibrations or effects, an empty state, examples, a numbered timeline with the step estimated to be playing, numbered steps edited in a sheet, add, duplicate, delete, reorder, room used, XRCKit's reasons for a refusal); the 15 predefined patterns with their timeline and length, marked when the remote can't play them, which can be copied to the editor; the remote's haptic capabilities, explained, in a collapsed Technical Details section | `haptics`, `play(_:)`, `current`, `lastPlayback`, `capabilities`, `supports(_:)`, `version(of:)`, `expectedDuration(of:)`, `XRCHapticPattern`, `XRCHapticStep`, `XRCHapticEffectStep`, `XRCHapticEffect`, `XRCVibration` |
 | Screen | **Text**: a text with card suits and line breaks, its size, an approximate preview, Convert to ASCII, Show on Remote, Clear Screen, Live Updates. **Image**: a built-in example or a photo, the original, the exact monochrome preview, scaling, threshold, dithering, invert, reset, Send Image, Clear Screen, the transfer's progress. For both: what was requested, what the remote accepted, and that the actual screen isn't reported | `screen`, `show(_:)`, `clear()`, `lastContent`, `pending`, `transfer`, `supportsImages`, `XRCScreenText`, `XRCScreenText(converting:)`, `XRCCardSuit`, `XRCScreenImage`, `XRCScreenImageSource`, `XRCError.superseded` |
-| Motion | Accelerometer and gyroscope switches with their state and rate, the tilt drawn in 3D (no heading), position and Still/Moving, pitch and roll, X/Y/Z charts of the last 6 s, the axes | `motion`, `accelerations()`, `rotationRates()`, `orientationChanges()`, `XRCOrientation`, `XRCSensorState`, `accelerometerRate`, `gyroscopeRate` |
+| Motion | Accelerometer and gyroscope switches with their state and rate, the tilt drawn in 3D (no heading), position and Still/Moving, pitch and roll, the speed of a turn flat on the table (yaw rate), turns recognized with a choice of preset (experimental), X/Y/Z charts of the last 6 s, the axes | `motion`, `accelerations()`, `rotationRates()`, `orientationChanges()`, `turns(settings:)`, `XRCTurn`, `XRCTurnSettings`, `XRCOrientation`, `XRCSensorState`, `accelerometerRate`, `gyroscopeRate` |
 | Log (button at the top left of every tab) | Events, commands, haptic playbacks and how they ended, state changes, newest first; copy, share, clear; the last 500 entries | `XRCEvent.receivedAt`, `occurredAt`, `sequence`, `XRCHapticPlayback.end` |
 
 - **Selection** uses AccessorySetupKit (`NSAccessorySetupKitSupports` and `NSAccessorySetupBluetoothServices`
   in `Config/Info.plist`): the system shows its accessory picker and the app needs no Bluetooth permission.
   See XRCKit's *Choosing a remote*.
-- **Nothing happens at launch.** XRCDemo uses Bluetooth only when you choose or connect a remote. A remote
-  chosen earlier is shown with a Connect button; it isn't connected automatically. Commands are sent only
-  when you tap their button.
+- **Only the remote you chose.** XRCDemo uses Bluetooth only once you choose a remote. At each launch it
+  connects automatically to the remote chosen earlier, and reconnects after each loss, unless you tapped
+  Disconnect: that is remembered until you tap Connect (`XRCConfiguration.connectsAutomatically`,
+  `disconnect()`, `start()`). It never shows the picker by itself and never connects to another remote.
+  The Remote tab shows Connected, Connecting, Waiting for your XRC, Bluetooth Off, Disconnected or No
+  Remote Selected. Commands are sent only when you tap their button.
+- **Released in the background.** While XRCDemo is in the background it lets go of the remote (`pause()`),
+  so the remote can sleep or serve another iPhone, and reconnects when it comes back (`resume()`). The
+  Remote tab's Connection Settings turn this and Auto Connect off; they don't apply to the virtual remote.
 - **Unknown stays unknown.** When the firmware hasn't reported a state (`nil`), the app says *Unknown*: for
   example the button held or the magnet present when the remote started, with firmware 2.1.x.
 - **Times are reception times.** The log shows when the iPhone received each event. A physical time is
@@ -91,12 +97,28 @@ virtual remote proves nothing about a real one.
   never queued. A pattern the remote can't play, such as vibration steps with a pause on firmware 2.1.x, is
   marked and refused, never approximated. Timelines draw nominal lengths and drive amplitudes on one time
   scale; effects whose length isn't documented are dashed, and lengths are never presented as measured.
+  Firmware 2.1.x ends every vibration with a weak 20 ms step of its own: the app shows the vibration's
+  length and the playback's, 20 ms longer, as XRCKit counts it. While a custom pattern plays, the step
+  highlighted is estimated from nominal lengths: no firmware reports its progress.
   The log says how each playback ended: reported by the remote, estimated, not reported in time, or
   connection ended.
 - **Motion on demand.** A sensor is on only while its switch is on: XRCKit subscribes when the first stream
   starts and unsubscribes after the last. Positions and Still/Moving changes go to the log; readings don't.
-  The orientation is a tilt relative to gravity: the remote has no compass, so the drawing never shows a
-  heading.
+  The orientation is a tilt relative to gravity; face up means the screen toward the ceiling. A turn flat
+  on the table (yaw) is detected by the gyroscope, whose speed is shown; the remote has no compass, so the
+  drawing never shows a heading. Recognize Turns lists the last quarter and half turns XRCKit reported
+  (experimental), with the Sensitive, Standard or Strict preset.
+- **Rotation Lab (Debug builds only, experimental).** From the Motion tab: a dial that follows the
+  remote's orientation around the vertical continuously, relative to a reference set by Reset Orientation
+  (the gyroscope integrated, its offset learned at rest; an estimate that drifts, never a heading), and,
+  separately, clockwise and counterclockwise turns around the vertical recognized from the gyroscope (speed projected on the up
+  direction from the accelerometer), with their start, end, angle and size (quarter or half turn), one
+  event per gesture, shown on an animated dial. Its Motion Recorder records labelled gestures (raw readings,
+  reception times), charts and compares them, replays them through the detector's settings and exports
+  them as CSV. **Guided Calibration** runs a campaign of guided measurements (a dial with the target, sounds,
+  an automatic zero) and saves each one for offline analysis: XRCKit's turn presets come from it. These
+  tools use an instrumented twin of XRCKit's `XRCTurnDetector` (a test checks they agree) and are compiled
+  in Debug builds only.
 - **No background mode.** While XRCDemo is suspended (in the background, iPhone locked), it receives nothing.
   If the system holds the remote's notifications and delivers them when the app resumes, their reception
   time is the time of that delivery, not of the press. See XRCKit's *Events and timing*.
@@ -116,4 +138,5 @@ virtual remote proves nothing about a real one.
 | `XRCDemo/Views/VirtualRemotePanel.swift` | The Virtual Remote panel and the virtual remote's drawing |
 | `XRCDemo/Model/HapticEditor.swift` | The pattern editor's steps and timelines |
 | `XRCDemo/Model/ScreenImageEditor.swift`, `ScreenImageExamples.swift` | The Image part: picture, settings, preparation away from the main actor, built-in examples |
-| `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text and image editors, the pattern editor and the motion switches |
+| `XRCDemo/Model/Calibration*.swift`, `RotationLab.swift`, `RotationGestureDetector.swift`, `RelativeOrientationTracker.swift`, `MotionRecording.swift` | Debug only: Rotation Lab, the Motion Recorder and Guided Calibration |
+| `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text and image editors, the pattern editor, the motion switches, automatic connection, and the Debug rotation tools |

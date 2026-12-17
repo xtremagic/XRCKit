@@ -1,10 +1,11 @@
 import SwiftUI
 import XRCKit
 
-/// Vibrations, predefined patterns, library effects and custom patterns, with the playback state and what
-/// the connected remote's haptics can do.
+/// The Haptics tab, in the order a newcomer discovers it: a simple vibration, the effects, a pattern of
+/// one's own, ready-made patterns, then the remote's technical details.
 struct HapticsScreen: View {
     @Bindable var model: DemoModel
+    @State private var copiedPattern: String?
 
     private var remote: XRCRemote { model.remote }
     private var haptics: XRCHaptics { remote.haptics }
@@ -14,17 +15,23 @@ struct HapticsScreen: View {
             List {
                 playbackSection
                 vibrationSection
+                buildSection
                 patternsSection
-                moreSection
                 capabilitiesSection
             }
             .navigationTitle("Haptics")
             .logButton(model: model)
+            .sensoryFeedback(.success, trigger: copiedPattern) { _, new in new != nil }
+            .task(id: copiedPattern) {
+                guard copiedPattern != nil else { return }
+                try? await Task.sleep(for: .seconds(4))
+                copiedPattern = nil
+            }
         }
     }
 
     private var unavailableReason: String? {
-        guard remote.connectionState == .connected else { return "Connect the remote to play haptics." }
+        guard remote.connectionState == .connected else { return "Connect the remote in the Remote tab to feel the vibrations." }
         guard haptics.capabilities.vibrations || haptics.capabilities.effects else {
             return "This remote has no haptics."
         }
@@ -37,33 +44,56 @@ struct HapticsScreen: View {
         Section {
             if let current = haptics.current {
                 LabeledContent {
-                    Text(current.expectedDuration.title).foregroundStyle(.secondary)
+                    Text(current.expectedDuration.title).monospacedDigit().foregroundStyle(.secondary)
                 } label: {
-                    Label("Playing \(current.pattern.map { $0.name ?? "Pattern" } ?? "Identify")", systemImage: "waveform")
-                        .symbolEffect(.variableColor.iterative, isActive: true)
-                        .foregroundStyle(.pink)
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Playing \(name(current))")
+                            if current.version == .vibrationSteps, let pulse = haptics.capabilities.finalPulse {
+                                Text("Includes the \(pulse.milliseconds) ms end pulse")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "waveform")
+                            .symbolEffect(.variableColor.iterative, isActive: true)
+                    }
+                    .foregroundStyle(.pink)
                 }
-            } else {
-                Label("Idle", systemImage: "waveform.slash")
-                    .foregroundStyle(.secondary)
-            }
-            if let last = haptics.lastPlayback, let end = last.end {
+            } else if let last = haptics.lastPlayback, let end = last.end {
                 LabeledContent {
                     Text(lastDurationText(last)).foregroundStyle(.secondary).monospacedDigit()
                 } label: {
-                    Label(end.title, systemImage: end.symbol)
-                        .foregroundStyle(end == .notReported ? Color.orange : Color.primary)
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name(last))
+                            Text(end.title).font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: end.symbol)
+                    }
+                    .foregroundStyle(end == .notReported ? Color.orange : Color.primary)
                 }
+            } else {
+                Label("Nothing played yet", systemImage: "waveform.slash")
+                    .foregroundStyle(.secondary)
             }
             if let error = model.hapticError {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             }
         } header: {
-            Text("Playback")
+            Text("Now Playing")
         } footer: {
             Text(playbackFooter)
         }
+    }
+
+    /// A playback's name: the pattern's, "Vibration" for a single unnamed vibration, "Identify" without one.
+    private func name(_ playback: XRCHapticPlayback) -> String {
+        guard let pattern = playback.pattern else { return "Identify" }
+        if let name = pattern.name { return name }
+        return pattern.steps?.count == 1 && pattern.effectSteps == nil ? "Vibration" : "Pattern"
     }
 
     private func lastDurationText(_ playback: XRCHapticPlayback) -> String {
@@ -73,9 +103,9 @@ struct HapticsScreen: View {
 
     private var playbackFooter: String {
         if let end = haptics.lastPlayback?.end, haptics.current == nil {
-            return end.explanation + " Times are measured on the iPhone, not on the motor."
+            return end.explanation + " The time is measured on the iPhone, Bluetooth delays included."
         }
-        return "One playback at a time: XRCKit refuses a new one while another plays and queues nothing. A playback can't be stopped once the remote accepted it."
+        return "One playback at a time: a new one is refused while another plays. Once the remote accepted a playback, it can't be stopped."
     }
 
     // MARK: Vibration
@@ -99,6 +129,11 @@ struct HapticsScreen: View {
                 .accessibilityValue("\(Int(model.vibrationDuration)) milliseconds")
             }
 
+            if let pulse = haptics.capabilities.finalPulse, let vibration = model.vibration {
+                PlaybackLengthRows(steps: vibration.duration, pulse: pulse,
+                                   total: haptics.expectedDuration(of: XRCHapticPattern(vibration)))
+            }
+
             Button {
                 Task { await model.vibrate() }
             } label: {
@@ -110,24 +145,59 @@ struct HapticsScreen: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
         } header: {
-            Text("Vibration")
+            Text("Try a Vibration")
         } footer: {
             if let reason = unavailableReason {
                 Text(reason)
             } else if !haptics.capabilities.vibrations {
                 Text("This remote doesn't support vibration.")
+            } else if let pulse = haptics.capabilities.finalPulse {
+                Text("The motor runs for the chosen duration, then this firmware always adds a weak \(pulse.milliseconds) ms pulse: the playback lasts \(pulse.milliseconds) ms longer than the vibration.")
             } else {
-                Text("Durations are multiples of 20 ms. \(finalPulseNote)")
+                Text("Durations go by steps of 20 ms.")
             }
         }
     }
 
-    private var finalPulseNote: String {
-        if let pulse = haptics.capabilities.finalPulse {
-            "This firmware adds a weak \(pulse.milliseconds) ms pulse after each vibration."
-        } else {
-            ""
+    // MARK: Build
+
+    private var buildSection: some View {
+        Section {
+            NavigationLink {
+                HapticEffectLibraryScreen(model: model)
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Effect Library")
+                        Text("Feel the \(XRCHapticEffect.all.count) built-in effects of the haptic chip")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "books.vertical")
+                }
+            }
+            NavigationLink {
+                HapticPatternEditorScreen(model: model)
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Pattern Editor")
+                        Text(editorSummary).font(.caption).foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "slider.horizontal.below.rectangle")
+                }
+            }
+        } header: {
+            Text("Explore and Build")
         }
+    }
+
+    private var editorSummary: String {
+        let editor = model.hapticEditor
+        guard !editor.isEmpty else { return "Build your own sequence of vibrations and pauses" }
+        let steps = editor.rowCount == 1 ? "1 step" : "\(editor.rowCount) steps"
+        return "\(editor.mode.title): \(steps)" + (editor.stepsDuration.map { ", \($0.title)" } ?? "")
     }
 
     // MARK: Patterns
@@ -139,56 +209,93 @@ struct HapticsScreen: View {
                     Task { await model.play(pattern) }
                 } onEdit: {
                     model.hapticEditor.load(pattern)
+                    copiedPattern = pattern.name
                 }
             }
         } header: {
-            Text("Predefined Patterns")
+            Text("Ready-Made Patterns")
         } footer: {
-            Text("Tap a pattern to play it. Each one has a library-effect version and a vibration version; the remote plays the first it can. A pattern it can't play is marked, never approximated. Lengths are nominal, not measured; effects of undocumented length are dashed. One time scale for all.")
-        }
-    }
-
-    // MARK: More
-
-    private var moreSection: some View {
-        Section {
-            NavigationLink {
-                HapticPatternEditorScreen(model: model)
-            } label: {
-                Label("Pattern Editor", systemImage: "slider.horizontal.below.rectangle")
-            }
-            NavigationLink {
-                HapticEffectLibraryScreen(model: model)
-            } label: {
-                LabeledContent {
-                    Text("\(XRCHapticEffect.all.count)").foregroundStyle(.secondary)
-                } label: {
-                    Label("Effect Library", systemImage: "books.vertical")
-                }
-            }
+            Text(copiedPattern.map { "\($0) was copied to the Pattern Editor." }
+                 ?? "Tap a pattern to play it. Swipe left, or touch and hold, to copy it to the Pattern Editor and change it. A pattern this remote can't play is marked, never approximated.")
         }
     }
 
     // MARK: Capabilities
 
-    @ViewBuilder
     private var capabilitiesSection: some View {
         Section {
-            if remote.device == nil {
-                Text("Reported once connected.").foregroundStyle(.secondary)
-            } else {
-                let capabilities = haptics.capabilities
-                CapabilityRow(title: "Vibration", isAvailable: capabilities.vibrations)
-                CapabilityRow(title: "Library effects", isAvailable: capabilities.effects)
-                CapabilityRow(title: "Silent pauses", isAvailable: capabilities.silentPauses)
-                CapabilityRow(title: "End reports", isAvailable: capabilities.reportsPlaybackEnd)
-                ValueRow(title: "Final pulse", value: capabilities.finalPulse.map { "\($0.milliseconds) ms, weak" } ?? "None")
+            DisclosureGroup {
+                if remote.device == nil {
+                    Text("Read by XRCKit when the remote connects.").foregroundStyle(.secondary)
+                } else {
+                    let capabilities = haptics.capabilities
+                    CapabilityRow(title: "Vibration", isAvailable: capabilities.vibrations,
+                                  detail: "Plays vibrations of a chosen strength and length.")
+                    CapabilityRow(title: "Library effects", isAvailable: capabilities.effects,
+                                  detail: "Plays the haptic chip's built-in effects, with silent pauses between them.")
+                    CapabilityRow(title: "Pauses between vibrations", isAvailable: capabilities.silentPauses,
+                                  detail: capabilities.silentPauses
+                                    ? "A vibration sequence can hold silent pauses."
+                                    : "This firmware's lowest level still vibrates, so XRCKit refuses vibration sequences with pauses. Use effects to add pauses.")
+                    CapabilityRow(title: "End reports", isAvailable: capabilities.reportsPlaybackEnd,
+                                  detail: capabilities.reportsPlaybackEnd
+                                    ? "The remote tells the app when each playback ends."
+                                    : "XRCKit estimates when each playback ends, from its expected length.")
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("End pulse")
+                                Spacer()
+                                Text(capabilities.finalPulse.map { "\($0.milliseconds) ms" } ?? "None")
+                                    .monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            Text(capabilities.finalPulse == nil
+                                 ? "Vibration sequences end silently."
+                                 : "A weak pulse the firmware adds after every vibration sequence. Counted in the playback's length.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "timer").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } label: {
+                Label("Remote Capabilities", systemImage: "cpu")
             }
         } header: {
-            Text("Capabilities")
+            Text("Technical Details")
         } footer: {
-            Text("Without silent pauses, XRCKit refuses vibration steps with a pause: the firmware's lowest level still vibrates. Without end reports, XRCKit estimates when a playback ends.")
+            Text("What the connected remote's haptics can do, as XRCKit found it when connecting: from the Bluetooth services of the firmware (2.1.x) or the capabilities it announces (2.2). XRCKit uses it to choose how each pattern is played, and refuses what the remote can't do. In code: remote.haptics.capabilities.")
         }
+    }
+}
+
+/// The vibration's length, the end pulse the firmware adds, and the playback's total, as XRCKit computes
+/// it.
+struct PlaybackLengthRows: View {
+    var stepsTitle = "Vibration"
+    let steps: Duration
+    let pulse: Duration
+    let total: XRCHapticDuration?
+
+    var body: some View {
+        VStack(spacing: 4) {
+            row(stepsTitle, "\(steps.milliseconds) ms")
+            row("End pulse added by the remote", "+ \(pulse.milliseconds) ms")
+            Divider()
+            row("Playback", total?.title ?? "\((steps + pulse).milliseconds) ms", isTotal: true)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ title: String, _ value: String, isTotal: Bool = false) -> some View {
+        HStack {
+            Text(title).foregroundStyle(isTotal ? Color.primary : Color.secondary)
+            Spacer()
+            Text(value).monospacedDigit().foregroundStyle(isTotal ? Color.primary : Color.secondary)
+        }
+        .fontWeight(isTotal ? .semibold : .regular)
     }
 }
 
@@ -227,12 +334,16 @@ private struct PatternRow: View {
                         .font(.caption)
                         .foregroundStyle(Color.secondary)
                 } else if let version {
-                    Text(version.title.capitalized)
+                    Text("Plays as \(version.title)")
                         .font(.caption)
                         .foregroundStyle(Color.secondary)
                 }
             }
             .padding(.vertical, 2)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Edit Copy", systemImage: "square.and.pencil", action: onEdit)
+                .tint(.indigo)
         }
         .contextMenu {
             Button("Copy to Pattern Editor", systemImage: "square.and.pencil", action: onEdit)
@@ -250,14 +361,19 @@ private struct PatternRow: View {
 private struct CapabilityRow: View {
     let title: String
     let isAvailable: Bool
+    let detail: String
 
     var body: some View {
         Label {
-            Text(title)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
         } icon: {
             Image(systemName: isAvailable ? "checkmark.circle.fill" : "minus.circle")
                 .foregroundStyle(isAvailable ? Color.green : Color.secondary)
         }
+        .accessibilityElement(children: .combine)
         .accessibilityValue(isAvailable ? "Available" : "Not available")
     }
 }

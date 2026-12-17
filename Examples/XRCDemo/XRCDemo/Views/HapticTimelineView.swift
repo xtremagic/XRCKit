@@ -2,33 +2,58 @@ import SwiftUI
 import XRCKit
 
 /// A pattern drawn over time: one block per step, its width the step's nominal length, its height the
-/// nominal drive amplitude (effects: a fixed height, their amplitude varies within the effect). Effects
-/// whose length isn't documented are drawn dashed, at a placeholder width: the drawing never presents a
-/// length as known or measured when it isn't.
+/// nominal drive amplitude (effects: a fixed height, their amplitude varies within the effect). Pauses are a
+/// thin grey bar on the baseline. Effects whose length isn't documented are drawn dashed, at a placeholder
+/// width: the drawing never presents a length as known or measured when it isn't.
 struct HapticTimelineView: View {
     let segments: [HapticTimelineSegment]
     var height: CGFloat = 40
     /// Milliseconds the full width stands for, to compare several timelines; the pattern's own length
     /// when `nil` or shorter.
     var scale: Int?
+    /// Shows each step's number under its block, where it fits.
+    var showsNumbers = false
+    /// The segment estimated to be playing: highlighted, the others dimmed.
+    var activeID: Int?
 
     var body: some View {
         GeometryReader { proxy in
             let total = max(segments.reduce(0) { $0 + $1.drawnMilliseconds }, scale ?? 0, 1)
             let spacing: CGFloat = 1
             let available = max(proxy.size.width - spacing * CGFloat(max(segments.count - 1, 0)), 0)
-            HStack(alignment: .bottom, spacing: spacing) {
+            HStack(alignment: .top, spacing: spacing) {
                 ForEach(segments) { segment in
-                    block(segment)
-                        .frame(width: max(available * CGFloat(segment.drawnMilliseconds) / CGFloat(total), 2))
+                    let width = max(available * CGFloat(segment.drawnMilliseconds) / CGFloat(total), 2)
+                    VStack(spacing: 3) {
+                        block(segment)
+                            .frame(height: height, alignment: .bottom)
+                            .opacity(activeID == nil || activeID == segment.id ? 1 : 0.35)
+                            .overlay {
+                                if activeID == segment.id {
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .strokeBorder(Color.primary, lineWidth: 2)
+                                }
+                            }
+                        if showsNumbers {
+                            Text(segment.number.map(String.init) ?? "")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(activeID == segment.id ? Color.primary : Color.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .frame(width: width)
+                                .opacity(width >= 12 ? 1 : 0)
+                        }
+                    }
+                    .frame(width: width)
                 }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .bottomLeading)
+            .frame(width: proxy.size.width, alignment: .leading)
         }
-        .frame(height: height)
-        .background(alignment: .bottom) {
-            Rectangle().fill(Color.secondary.opacity(0.35)).frame(height: 1)
+        .frame(height: height + (showsNumbers ? 18 : 0))
+        .background(alignment: .topLeading) {
+            Rectangle().fill(Color.secondary.opacity(0.35)).frame(height: 1).offset(y: height)
         }
+        .animation(.easeOut(duration: 0.15), value: activeID)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Timeline")
         .accessibilityValue(accessibilityDescription)
@@ -56,20 +81,23 @@ struct HapticTimelineView: View {
                 .strokeBorder(Color.pink, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
                 .frame(height: height * 100 / 255)
         case .pause, .wait:
-            Color.clear.frame(height: 1)
+            Capsule()
+                .fill(Color.secondary.opacity(0.3))
+                .frame(height: 4)
         }
     }
 
     private var accessibilityDescription: String {
         segments.map { segment in
             let length = segment.duration.map { "\($0.milliseconds) milliseconds" } ?? "length not documented"
-            return switch segment.kind {
+            let prefix = segment.number.map { "Step \($0): " } ?? ""
+            let text = switch segment.kind {
             case .vibration(let strength): "\(strength.title) vibration, \(length)"
-            case .pause: "silent pause, \(length)"
-            case .wait: "wait, \(length)"
+            case .pause, .wait: "silent pause, \(length)"
             case .effect(let effect): "effect \(effect.name), \(length)"
-            case .finalPulse: "final weak pulse added by the firmware, \(length)"
+            case .finalPulse: "weak end pulse added by the firmware, \(length)"
             }
+            return prefix + text + (segment.id == activeID ? ", playing" : "")
         }
         .joined(separator: "; ")
     }
@@ -89,6 +117,6 @@ extension XRCVibration.Strength {
 
 #Preview {
     HapticTimelineView(segments: HapticTimelineSegment.segments(
-        of: .success, version: .vibrationSteps, finalPulse: .milliseconds(20)))
+        of: .success, version: .vibrationSteps, finalPulse: .milliseconds(20)), showsNumbers: true, activeID: 1)
         .padding()
 }

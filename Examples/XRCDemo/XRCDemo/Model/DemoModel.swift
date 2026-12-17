@@ -11,6 +11,11 @@ final class DemoModel {
     let log: EventLog
     /// The Motion tab's streams and charts.
     let motion: MotionMonitor
+    #if DEBUG
+    /// EXPERIMENTAL: the Rotation Lab and its Motion Recorder (Debug builds only).
+    let rotationLab: RotationLab
+    let calibration: CalibrationSession
+    #endif
     /// The Haptics tab's pattern editor.
     let hapticEditor = HapticEditor()
     /// The Screen tab's image and its settings.
@@ -66,6 +71,20 @@ final class DemoModel {
     /// The last haptic command error, shown on the Haptics tab until the next haptic command.
     private(set) var hapticError: String?
 
+    /// Why the remembered remote isn't being connected, when XRCDemo knows: shown with the Disconnected state.
+    private(set) var idleReason: IdleReason?
+    /// Whether this remote was created with `connectsAutomatically` (the Auto Connect setting).
+    let connectsAutomatically: Bool
+
+    enum IdleReason: Equatable {
+        /// The user tapped Disconnect, now or in an earlier launch: remembered by XRCKit.
+        case disconnectedByUser
+        /// Auto Connect is off: nothing until Connect.
+        case autoConnectOff
+        /// XRCDemo let go of the remote while in the background (`pause()`): not remembered.
+        case pausedInBackground
+    }
+
     @ObservationIgnored private var observed = ObservedState()
     @ObservationIgnored private var loggedPlayback: UUID?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
@@ -73,15 +92,34 @@ final class DemoModel {
     /// Whether ``remote`` is a physical remote or a virtual one.
     let mode: RemoteMode
 
-    init(remote: XRCRemote = XRCRemote(), mode: RemoteMode = .physical, log: EventLog = EventLog()) {
+    /// `connectsAutomatically` must be the value `remote` was created with.
+    init(remote: XRCRemote = XRCRemote(), mode: RemoteMode = .physical, connectsAutomatically: Bool = true,
+         log: EventLog = EventLog()) {
         self.remote = remote
         self.mode = mode
+        self.connectsAutomatically = connectsAutomatically
         self.log = log
         self.motion = MotionMonitor(remote: remote, log: log)
-        // Creating the remote doesn't use Bluetooth: nothing is connected until the user asks.
+        #if DEBUG
+        // One set of recordings per mode: virtual readings never mix with a real remote's.
+        rotationLab = RotationLab(remote: remote, log: log, store: MotionRecordingStore(
+            url: URL.applicationSupportDirectory.appending(path: "MotionRecordings-\(mode.rawValue).json")))
+        calibration = CalibrationSession(remote: remote, log: log, kind: mode == .physical ? .physical : .virtual)
+        #endif
         observed = ObservedState(remote)
         if let selection = remote.selection {
-            log.append(.app, "XRCDemo started", details: ["Remembered remote: \(selection.name)", "Not connected until you tap Connect"])
+            // With a remembered remote, XRCKit is already connecting unless the user disconnected it.
+            let detail: String
+            if remote.connectionState != .idle {
+                detail = "Connecting automatically"
+            } else if connectsAutomatically {
+                idleReason = .disconnectedByUser
+                detail = "Disconnected at your request: not connected until you tap Connect"
+            } else {
+                idleReason = .autoConnectOff
+                detail = "Auto Connect is off: not connected until you tap Connect"
+            }
+            log.append(.app, "XRCDemo started", details: ["Remembered remote: \(selection.name)", detail])
         } else {
             log.append(.app, "XRCDemo started", details: ["No remote chosen"])
         }
@@ -91,12 +129,35 @@ final class DemoModel {
     }
 
     /// Ends what this model started before it is replaced: the event stream, the sensors, the connection.
+    /// The connection is paused, not disconnected: switching modes isn't a request to disconnect, so the
+    /// remote is connected again automatically when the mode comes back or at the next launch.
     func close() {
         eventsTask?.cancel()
         eventsTask = nil
         motion.isAccelerometerOn = false
         motion.isGyroscopeOn = false
-        if remote.connectionState.isActive { remote.disconnect() }
+        #if DEBUG
+        rotationLab.isRunning = false
+        calibration.leave()
+        #endif
+        remote.pause()
+    }
+
+    /// The app went to the background: XRCDemo can't use the remote there (no background mode), so it lets
+    /// go of it, without remembering it, so that the remote can sleep or serve another app or iPhone.
+    func enteredBackground(releasesRemote: Bool) {
+        guard releasesRemote, remote.connectionState.isActive else { return }
+        remote.pause()
+        idleReason = .pausedInBackground
+        log.append(.connection, "Released while in the background", details: ["pause(): not remembered as a disconnection"])
+    }
+
+    /// The app is active again: reconnect what ``enteredBackground(releasesRemote:)`` released.
+    func becameActive() {
+        guard idleReason == .pausedInBackground else { return }
+        idleReason = nil
+        log.append(.connection, "Back in the foreground", details: ["resume()"])
+        remote.resume()
     }
 
     /// One stream at a time, in the chosen tap mode. maximumAge nil: this test app shows every event,
@@ -120,6 +181,7 @@ final class DemoModel {
         commandError = nil
         do throws(XRCError) {
             let identity = try await remote.select()
+            idleReason = nil
             log.append(.connection, "Remote chosen", details: [identity.name])
         } catch .selectionCancelled {
             log.append(.connection, "Remote choice cancelled")
@@ -131,12 +193,14 @@ final class DemoModel {
     func connect() {
         commandError = nil
         log.append(.connection, "Connect requested")
+        idleReason = nil
         remote.start()
     }
 
     func disconnect() {
         commandError = nil
-        log.append(.connection, "Disconnect requested")
+        log.append(.connection, "Disconnect requested", details: ["Remembered: no automatic connection until Connect"])
+        idleReason = .disconnectedByUser
         remote.disconnect()
     }
 
@@ -144,6 +208,7 @@ final class DemoModel {
         commandError = nil
         let name = remote.selection?.name ?? "remote"
         log.append(.connection, "Forget requested", details: [name])
+        idleReason = nil
         remote.forget()
     }
 
@@ -172,6 +237,15 @@ final class DemoModel {
     /// Plays a predefined pattern, or the edited one.
     func play(_ pattern: XRCHapticPattern) async {
         await play(pattern, title: pattern.name ?? "Pattern", summary: nil)
+    }
+
+    /// Plays one vibration step of the pattern editor alone, to feel it.
+    func preview(_ step: XRCHapticStep) async {
+        do throws(XRCError) {
+            await play(try XRCHapticPattern([step], name: "Step Preview"), title: "Step preview", summary: nil)
+        } catch {
+            failHaptics("Step preview refused", error)
+        }
     }
 
     func playEditedPattern() async {

@@ -7,6 +7,9 @@ struct XRCDemoApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(session: session)
+                #if DEBUG
+                .task { CalibrationSynthetic.handleLaunchArguments(log: session.model.log) }
+                #endif
         }
     }
 }

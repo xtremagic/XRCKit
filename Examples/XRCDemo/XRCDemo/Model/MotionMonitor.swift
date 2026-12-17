@@ -30,11 +30,37 @@ final class MotionMonitor {
         didSet { if isGyroscopeOn != oldValue { gyroscopeChanged() } }
     }
 
+    /// The thresholds offered for turn recognition (experimental in XRCKit).
+    enum TurnProfile: String, CaseIterable, Identifiable {
+        case sensitive, standard, strict
+
+        var id: Self { self }
+        var title: String { rawValue.capitalized }
+        var settings: XRCTurnSettings {
+            switch self {
+            case .sensitive: .sensitive
+            case .standard: .standard
+            case .strict: .strict
+            }
+        }
+    }
+
+    /// Asks XRCKit for turns (both sensors).
+    var isTurnsOn = false {
+        didSet { if isTurnsOn != oldValue { turnsChanged() } }
+    }
+    var turnProfile = TurnProfile.standard {
+        didSet { if turnProfile != oldValue, isTurnsOn { turnsChanged() } }
+    }
+    /// The latest turns, newest first.
+    private(set) var turns: [XRCTurn] = []
+
     private(set) var accelerations: [Point] = []
     private(set) var rotationRates: [Point] = []
 
     @ObservationIgnored private var accelerometerTasks: [Task<Void, Never>] = []
     @ObservationIgnored private var gyroscopeTask: Task<Void, Never>?
+    @ObservationIgnored private var turnsTask: Task<Void, Never>?
     @ObservationIgnored private var nextID = 0
     @ObservationIgnored private let origin = ContinuousClock.now
 
@@ -47,6 +73,7 @@ final class MotionMonitor {
         // Ending the streams lets XRCKit turn the sensors off.
         for task in accelerometerTasks { task.cancel() }
         gyroscopeTask?.cancel()
+        turnsTask?.cancel()
     }
 
     // MARK: What the views show
@@ -96,6 +123,24 @@ final class MotionMonitor {
         let readings = remote.motion.rotationRates()
         gyroscopeTask = Task { [weak self] in
             for await sample in readings { self?.append(sample.value, at: sample.receivedAt, to: \.rotationRates) }
+        }
+    }
+
+    private func turnsChanged() {
+        turnsTask?.cancel()
+        turnsTask = nil
+        log.append(.motion, isTurnsOn ? "Turns requested (\(turnProfile.title))" : "Turns released")
+        guard isTurnsOn else { return }
+        let stream = remote.motion.turns(settings: turnProfile.settings)
+        turnsTask = Task { [weak self] in
+            for await turn in stream {
+                guard let self else { return }
+                turns.insert(turn, at: 0)
+                if turns.count > 5 { turns.removeLast() }
+                log.append(.motion, "Turn: \(turn)",
+                           details: [String(format: "peak %.0f °/s", turn.peakRate),
+                                     String(format: "flatness %.2f", turn.flatness)])
+            }
         }
     }
 

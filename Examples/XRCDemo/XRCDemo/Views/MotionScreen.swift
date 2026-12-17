@@ -15,13 +15,27 @@ struct MotionScreen: View {
             List {
                 sensorsSection
                 orientationSection
+                turnsSection
                 chartSection(title: "Accelerometer", unit: "g", format: "%+.3f", points: monitor.accelerations,
                              latest: monitor.acceleration, isOn: monitor.isAccelerometerOn,
                              footer: "Includes gravity: at rest, about 1 g pointing away from the ground. Values as the remote sends them, without filtering or calibration.")
                 chartSection(title: "Gyroscope", unit: "°/s", format: "%+.1f", points: monitor.rotationRates,
                              latest: monitor.rotationRate, isOn: monitor.isGyroscopeOn,
-                             footer: "Positive for a counterclockwise rotation seen from the end of the axis. Not integrated: without a reference, a heading computed from it would drift.")
+                             footer: "Rotation speed around each axis, positive counterclockwise seen from the end of the axis. Lying screen up, a turn flat on the table shows on Z. Not integrated here: XRCKit's experimental XRCRotationTracker turns it into an angle relative to a reference, which drifts slowly; the remote has no compass.")
                 axesSection
+                #if DEBUG
+                Section {
+                    NavigationLink {
+                        RotationLabScreen(lab: model.rotationLab, calibration: model.calibration)
+                    } label: {
+                        Label("Rotation Lab", systemImage: "arrow.trianglehead.2.clockwise.rotate.90")
+                    }
+                } header: {
+                    Text("Experimental")
+                } footer: {
+                    Text("Debug builds only: the turn detector's every decision, the relative angle, the Motion Recorder and Guided Calibration, the tools used to tune XRCKit's turn settings.")
+                }
+                #endif
             }
             .navigationTitle("Motion")
             .logButton(model: model)
@@ -68,6 +82,47 @@ struct MotionScreen: View {
         return device.capabilities.supports(feature) ? "This remote has it." : "This remote doesn't have it."
     }
 
+    // MARK: Turns
+
+    private var turnsSection: some View {
+        Section {
+            Toggle("Recognize Turns", isOn: $monitor.isTurnsOn)
+            Picker("Settings", selection: $monitor.turnProfile) {
+                ForEach(MotionMonitor.TurnProfile.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if monitor.isTurnsOn, monitor.turns.isEmpty {
+                Text("Turn the remote flat, a quarter or a half turn, then stop.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(Array(monitor.turns.enumerated()), id: \.offset) { index, turn in
+                HStack {
+                    Image(systemName: turn.direction == .clockwise ? "arrow.clockwise" : "arrow.counterclockwise")
+                        .foregroundStyle(index == 0 ? Color.accentColor : .secondary)
+                    Text(turnTitle(turn))
+                    Spacer()
+                    Text(String(format: "%.0f°", turn.angle))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Turns (Experimental)")
+        } footer: {
+            Text("XRCKit's turn recognition, experimental: quarter and half turns made flat, reported shortly after the remote stops. Standard ignores small twists and handling; Strict adds margins; Sensitive also reports turns from 20°. Thresholds from one calibration on one remote.")
+        }
+    }
+
+    private func turnTitle(_ turn: XRCTurn) -> String {
+        let size = switch turn.size {
+        case .quarter: "Quarter turn"
+        case .half: "Half turn"
+        case .other: "Turn"
+        }
+        return "\(size) \(turn.direction)"
+    }
+
     // MARK: Orientation
 
     private var orientationSection: some View {
@@ -88,6 +143,7 @@ struct MotionScreen: View {
                 .listRowBackground(Color.clear)
                 ValueRow(title: "Pitch", value: String(format: "%+.0f°", orientation.pitch))
                 ValueRow(title: "Roll", value: orientation.roll.map { String(format: "%+.0f°", $0) } ?? "Undefined near vertical")
+                ValueRow(title: "Turning flat (yaw)", value: yawRateText(orientation))
             } else {
                 Text(monitor.isAccelerometerOn ? "Waiting for readings." : "Turn on the accelerometer to see the tilt.")
                     .foregroundStyle(.secondary)
@@ -95,8 +151,17 @@ struct MotionScreen: View {
         } header: {
             Text("Orientation")
         } footer: {
-            Text("Tilt only, computed by XRCKit from gravity. The remote has no compass: turning it flat on a table changes nothing, and the drawing never shows a heading. Positions are entered within 30°, kept up to 40°, after 200 ms: provisional settings.")
+            Text("Face up: screen toward the ceiling. Pitch, roll and the position come from gravity, so turning the remote flat on a table (yaw) doesn't change them, nor the drawing. The gyroscope detects that turn and shows its speed in Turning flat, positive counterclockwise seen from above; without a compass, the remote has no heading. Positions are entered within 30°, kept up to 40°, after 200 ms: provisional settings.")
         }
+    }
+
+    /// The rotation speed around the vertical: the gyroscope's reading along the up direction.
+    private func yawRateText(_ orientation: XRCOrientation) -> String {
+        guard monitor.isGyroscopeOn else { return "Turn on the gyroscope" }
+        guard let rate = monitor.rotationRate else { return "Waiting for readings" }
+        let up = orientation.up
+        let speed = rate.x * up.x + rate.y * up.y + rate.z * up.z
+        return abs(speed) < 5 ? "Not turning" : String(format: "%+.0f °/s", speed)
     }
 
     // MARK: Charts
@@ -120,7 +185,7 @@ struct MotionScreen: View {
 
     private var axesSection: some View {
         Section("Axes") {
-            Text("Like an iPhone's: with the remote's face toward you and its top up, **X** points right, **Y** to the top, **Z** out of the face. Measured on the prototype; to be confirmed on production remotes.")
+            Text("Like an iPhone's: with the remote's screen toward you and its top up, **X** points right, **Y** to the top, **Z** out of the screen. Screen up reads about +1 g on Z. Z and Y checked on an XRC with a screen; X follows from the chip and wasn't measured.")
                 .font(.footnote)
             Text("Readings arrive about 20 times per second with firmware 2.1, irregularly: the remote reads its sensors between other tasks, and Bluetooth adds delay. Times are reception times on this iPhone.")
                 .font(.footnote)

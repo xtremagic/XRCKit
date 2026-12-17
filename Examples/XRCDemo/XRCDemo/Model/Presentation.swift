@@ -17,7 +17,7 @@ extension XRCAvailability {
 
     var explanation: String? {
         switch self {
-        case .notStarted: "XRCDemo uses Bluetooth only when you choose or connect a remote."
+        case .notStarted: "XRCDemo uses Bluetooth only once you choose a remote."
         case .unsupported: "This device can't use Bluetooth LE. The Simulator has no Bluetooth."
         case .unauthorized: "Allow Bluetooth for XRCDemo in Settings."
         case .poweredOff: "Turn Bluetooth on in Control Center or Settings."
@@ -51,12 +51,69 @@ extension XRCAvailability {
     }
 }
 
+/// What the Remote tab shows: XRCKit's connection state, with Bluetooth's state when it prevents the
+/// connection.
+enum RemoteStatus: Equatable {
+    case connected
+    case connecting
+    case waitingForRemote
+    case bluetoothOff
+    case bluetoothNotAllowed
+    case disconnected
+    case noRemoteSelected
+
+    @MainActor init(_ remote: XRCRemote) {
+        guard remote.selection != nil else { self = .noRemoteSelected; return }
+        switch remote.connectionState {
+        case .connected: self = .connected
+        case .idle, .noSelection: self = .disconnected
+        default:
+            switch remote.availability {
+            case .poweredOff: self = .bluetoothOff
+            case .unauthorized, .unsupported: self = .bluetoothNotAllowed
+            default: self = remote.connectionState == .waitingForRemote ? .waitingForRemote : .connecting
+            }
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .connected: "Connected"
+        case .connecting: "Connecting"
+        case .waitingForRemote: "Waiting for your XRC"
+        case .bluetoothOff: "Bluetooth Off"
+        case .bluetoothNotAllowed: "Bluetooth Not Allowed"
+        case .disconnected: "Disconnected"
+        case .noRemoteSelected: "No Remote Selected"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .connected: "checkmark.circle.fill"
+        case .connecting, .waitingForRemote: "antenna.radiowaves.left.and.right"
+        case .bluetoothOff, .bluetoothNotAllowed: "antenna.radiowaves.left.and.right.slash"
+        case .disconnected: "pause.circle"
+        case .noRemoteSelected: "circle.dashed"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .connected: .green
+        case .connecting, .waitingForRemote: .orange
+        case .bluetoothOff, .bluetoothNotAllowed: .red
+        case .disconnected, .noRemoteSelected: .secondary
+        }
+    }
+}
+
 extension XRCConnectionState {
     var title: String {
         switch self {
-        case .noSelection: "No remote"
-        case .idle: "Not connected"
-        case .waitingForRemote: "Waiting for remote"
+        case .noSelection: "No remote selected"
+        case .idle: "Disconnected"
+        case .waitingForRemote: "Waiting for your XRC"
         case .connecting: "Connecting"
         case .connected: "Connected"
         @unknown default: description.capitalized

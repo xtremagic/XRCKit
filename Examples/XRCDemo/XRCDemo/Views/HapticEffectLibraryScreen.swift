@@ -1,16 +1,22 @@
 import SwiftUI
 import XRCKit
 
-/// Every library effect XRCKit offers, by family: tap one to play it, or add it to the pattern editor.
+/// Every library effect XRCKit offers, by family. Tapping an effect plays it on the remote (a preview);
+/// its Add button appends it to the Pattern Editor's effect sequence.
 struct HapticEffectLibraryScreen: View {
     let model: DemoModel
     @State private var searchText = ""
+    /// The effect just added, and its step number, for the confirmation.
+    @State private var added: (effect: XRCHapticEffect, step: Int)?
+    @State private var addCount = 0
 
     private var haptics: XRCHaptics { model.remote.haptics }
+    private var editor: HapticEditor { model.hapticEditor }
 
     var body: some View {
         List {
             Section {
+                patternSummary
                 if let error = model.hapticError {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                 }
@@ -22,12 +28,14 @@ struct HapticEffectLibraryScreen: View {
                 if !effects.isEmpty {
                     Section(category.title) {
                         ForEach(effects) { effect in
-                            EffectRow(effect: effect,
-                                      canAdd: model.hapticEditor.mode != .effects || model.hapticEditor.canAddStep) {
+                            EffectRow(effect: effect, canAdd: editor.canAddEffect,
+                                      wasJustAdded: added?.effect == effect) {
                                 Task { await model.play(effect) }
                             } onAdd: {
-                                model.hapticEditor.mode = .effects
-                                model.hapticEditor.addEffect(effect)
+                                if let step = editor.addFromLibrary(effect) {
+                                    added = (effect, step)
+                                    addCount += 1
+                                }
                             }
                         }
                     }
@@ -36,12 +44,48 @@ struct HapticEffectLibraryScreen: View {
         }
         .navigationTitle("Effect Library")
         .searchable(text: $searchText, prompt: "Name or number")
+        .sensoryFeedback(.success, trigger: addCount)
+        .task(id: addCount) {
+            guard added != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            added = nil
+        }
+    }
+
+    /// The pattern the Add buttons fill, with a way to open it.
+    private var patternSummary: some View {
+        NavigationLink {
+            HapticPatternEditorScreen(model: model)
+        } label: {
+            LabeledContent {
+                Text("\(editor.effectRows.count)/\(XRCHapticPattern.maximumEffectSteps)")
+                    .monospacedDigit()
+                    .accessibilityLabel("\(editor.effectRows.count) of \(XRCHapticPattern.maximumEffectSteps) steps")
+                    .contentTransition(.numericText())
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your Effect Pattern")
+                        Text(addedText).font(.caption).foregroundStyle(added == nil ? Color.secondary : Color.green)
+                    }
+                } icon: {
+                    Image(systemName: "slider.horizontal.below.rectangle")
+                }
+            }
+        }
+        .animation(.default, value: addCount)
+    }
+
+    private var addedText: String {
+        if let added { return "\(added.effect.name) added as step \(added.step)" }
+        if !editor.canAddEffect { return "Full: remove a step in the Pattern Editor to add more" }
+        return editor.effectRows.isEmpty ? "Empty: tap Add on an effect" : "Open in the Pattern Editor"
     }
 
     private var footer: String {
-        var text = "The effects of the remote's haptic chip (TI DRV2605L, LRA library), specific to the current hardware. Effect 118 plays until stopped, which no firmware can do: XRCKit never offers it."
+        var text = "Tap an effect to feel it on the remote. Tap Add to put it at the end of your effect pattern. These are the effects of the remote's haptic chip (TI DRV2605L), specific to the current hardware. Effect 118 plays until stopped, which no firmware can do: XRCKit never offers it."
         if model.remote.connectionState != .connected {
-            text = "Connect the remote to play effects. " + text
+            text = "Connect the remote to feel the effects. " + text
         } else if !haptics.capabilities.effects {
             text = "This remote has no library effects. " + text
         }
@@ -59,21 +103,21 @@ struct HapticEffectLibraryScreen: View {
 private struct EffectRow: View {
     let effect: XRCHapticEffect
     let canAdd: Bool
+    let wasJustAdded: Bool
     let onPlay: () -> Void
     let onAdd: () -> Void
 
     var body: some View {
-        HStack {
+        HStack(spacing: 12) {
             Button(action: onPlay) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(effect.number)")
-                        .font(.body.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 32, alignment: .leading)
+                HStack(spacing: 12) {
+                    Image(systemName: "play.circle")
+                        .font(.title3)
+                        .foregroundStyle(.tint)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(effect.name)
-                        Text(effect.documentedDuration.map { "\($0.milliseconds) ms" } ?? "Length not documented")
-                            .font(.caption)
+                        Text("No. \(effect.number) · " + (effect.documentedDuration.map { "\($0.milliseconds) ms" } ?? "length not documented"))
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
@@ -82,12 +126,21 @@ private struct EffectRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Effect \(effect.number), \(effect.name)")
-            .accessibilityHint("Plays the effect")
+            .accessibilityHint("Plays the effect on the remote")
 
-            Button("Add to Pattern Editor", systemImage: "plus.circle", action: onAdd)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .disabled(!canAdd)
+            Button(action: onAdd) {
+                Label(wasJustAdded ? "Added" : "Add", systemImage: wasJustAdded ? "checkmark" : "plus")
+                    .font(.subheadline.weight(.medium))
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(minWidth: 72)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .tint(wasJustAdded ? .green : .accentColor)
+            .disabled(!canAdd && !wasJustAdded)
+            .accessibilityLabel("Add \(effect.name) to the pattern")
+            .animation(.snappy, value: wasJustAdded)
         }
     }
 }

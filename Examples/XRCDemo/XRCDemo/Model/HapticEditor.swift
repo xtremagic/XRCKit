@@ -17,8 +17,8 @@ final class HapticEditor {
         var id: Self { self }
         var title: String {
             switch self {
-            case .vibration: "Vibration Steps"
-            case .effects: "Library Effects"
+            case .vibration: "Vibrations"
+            case .effects: "Effects"
             }
         }
     }
@@ -28,7 +28,7 @@ final class HapticEditor {
         var isPause = false
         var strength: XRCVibration.Strength = .medium
         /// Milliseconds.
-        var duration = 100
+        var duration = 200
 
         var step: XRCHapticStep {
             isPause ? .pause(.milliseconds(duration)) : .vibrate(strength, for: .milliseconds(duration))
@@ -40,30 +40,35 @@ final class HapticEditor {
         var isWait = false
         var effect: XRCHapticEffect = .strongClick
         /// Milliseconds, for a wait.
-        var duration = 100
+        var duration = 200
 
         var step: XRCHapticEffectStep {
             isWait ? .wait(.milliseconds(duration)) : .effect(effect)
         }
     }
 
+    /// A ready-made sequence to start from.
+    struct Example: Identifiable {
+        let name: String
+        let summary: String
+        let mode: Mode
+        let vibrations: [VibrationRow]
+        let effects: [EffectRow]
+
+        var id: String { name }
+    }
+
     var mode: Mode = .vibration
-    var vibrationRows: [VibrationRow] = [
-        VibrationRow(strength: .strong, duration: 400),
-        VibrationRow(strength: .light, duration: 100),
-        VibrationRow(strength: .strong, duration: 100),
-    ]
-    var effectRows: [EffectRow] = [
-        EffectRow(effect: .strongClick),
-        EffectRow(isWait: true, duration: 150),
-        EffectRow(effect: .softBump),
-    ]
+    /// Empty at first: the editor explains how to start.
+    var vibrationRows: [VibrationRow] = []
+    var effectRows: [EffectRow] = []
 
     /// The edited pattern, if XRCKit accepts it.
     var pattern: XRCHapticPattern? { try? makePattern() }
 
-    /// Why XRCKit refuses the pattern, in its words.
+    /// Why XRCKit refuses the pattern, in its words; `nil` when it accepts it or there's nothing to check.
     var problem: String? {
+        guard !isEmpty else { return nil }
         do throws(XRCError) {
             _ = try makePattern()
             return nil
@@ -93,15 +98,68 @@ final class HapticEditor {
     }
 
     var canAddStep: Bool { usage.used < usage.limit }
+    /// True if one more effect fits, whatever the current mode (the Effect Library adds to effects).
+    var canAddEffect: Bool { effectRows.count < XRCHapticPattern.maximumEffectSteps }
 
     var rowCount: Int { mode == .vibration ? vibrationRows.count : effectRows.count }
+    var isEmpty: Bool { rowCount == 0 }
+
+    /// The nominal length of the steps alone, without what the firmware adds; `nil` while empty or invalid.
+    var stepsDuration: XRCHapticDuration? { pattern?.duration }
 
     // MARK: Editing
 
-    func addVibration() { vibrationRows.append(VibrationRow()) }
-    func addPause() { vibrationRows.append(VibrationRow(isPause: true, duration: 100)) }
-    func addEffect(_ effect: XRCHapticEffect = .strongClick) { effectRows.append(EffectRow(effect: effect)) }
-    func addWait() { effectRows.append(EffectRow(isWait: true, duration: 100)) }
+    @discardableResult
+    func addVibration() -> UUID {
+        let row = VibrationRow()
+        vibrationRows.append(row)
+        return row.id
+    }
+
+    @discardableResult
+    func addPause() -> UUID {
+        let row = VibrationRow(isPause: true, duration: 200)
+        vibrationRows.append(row)
+        return row.id
+    }
+
+    @discardableResult
+    func addEffect(_ effect: XRCHapticEffect = .strongClick) -> UUID {
+        let row = EffectRow(effect: effect)
+        effectRows.append(row)
+        return row.id
+    }
+
+    @discardableResult
+    func addWait() -> UUID {
+        let row = EffectRow(isWait: true, duration: 200)
+        effectRows.append(row)
+        return row.id
+    }
+
+    /// Adds `effect` from the Effect Library: switches to effects and returns its step number, or `nil` when
+    /// the pattern is full.
+    func addFromLibrary(_ effect: XRCHapticEffect) -> Int? {
+        guard canAddEffect else { return nil }
+        mode = .effects
+        addEffect(effect)
+        return effectRows.count
+    }
+
+    /// Inserts a copy of the step at `index` after it.
+    func duplicate(at index: Int) {
+        switch mode {
+        case .vibration:
+            guard vibrationRows.indices.contains(index) else { return }
+            let row = vibrationRows[index]
+            vibrationRows.insert(VibrationRow(isPause: row.isPause, strength: row.strength, duration: row.duration),
+                                 at: index + 1)
+        case .effects:
+            guard effectRows.indices.contains(index) else { return }
+            let row = effectRows[index]
+            effectRows.insert(EffectRow(isWait: row.isWait, effect: row.effect, duration: row.duration), at: index + 1)
+        }
+    }
 
     func remove(at offsets: IndexSet) {
         switch mode {
@@ -117,6 +175,14 @@ final class HapticEditor {
         }
     }
 
+    /// Removes every step of the current mode.
+    func clear() {
+        switch mode {
+        case .vibration: vibrationRows = []
+        case .effects: effectRows = []
+        }
+    }
+
     /// Replaces the steps with a copy of `pattern`'s preferred version.
     func load(_ pattern: XRCHapticPattern) {
         if pattern.versions.first == .effects, let steps = pattern.effectSteps {
@@ -127,6 +193,34 @@ final class HapticEditor {
             mode = .vibration
         }
     }
+
+    /// Replaces the steps of the example's mode with a copy of it.
+    func load(_ example: Example) {
+        mode = example.mode
+        switch example.mode {
+        case .vibration:
+            vibrationRows = example.vibrations.map { VibrationRow(isPause: $0.isPause, strength: $0.strength, duration: $0.duration) }
+        case .effects:
+            effectRows = example.effects.map { EffectRow(isWait: $0.isWait, effect: $0.effect, duration: $0.duration) }
+        }
+    }
+
+    /// Starting points. Vibration examples hold no pause, so that any remote with vibration plays them.
+    static let examples: [Example] = [
+        Example(name: "Ramp Up", summary: "Light, medium, then strong", mode: .vibration,
+                vibrations: [VibrationRow(strength: .light, duration: 300), VibrationRow(strength: .medium, duration: 300),
+                             VibrationRow(strength: .strong, duration: 300)], effects: []),
+        Example(name: "Fade Out", summary: "Strong, medium, then light", mode: .vibration,
+                vibrations: [VibrationRow(strength: .strong, duration: 300), VibrationRow(strength: .medium, duration: 300),
+                             VibrationRow(strength: .light, duration: 300)], effects: []),
+        Example(name: "Knock Knock", summary: "Two pairs of clicks", mode: .effects, vibrations: [],
+                effects: [EffectRow(effect: .strongClick), EffectRow(isWait: true, duration: 120),
+                          EffectRow(effect: .strongClick), EffectRow(isWait: true, duration: 500),
+                          EffectRow(effect: .strongClick), EffectRow(isWait: true, duration: 120),
+                          EffectRow(effect: .strongClick)]),
+        Example(name: "Heartbeat", summary: "Two beats", mode: .effects, vibrations: [],
+                effects: (XRCHapticPattern.heartbeat.effectSteps ?? []).map(EffectRow.init)),
+    ]
 
     // MARK: Timeline
 
@@ -170,10 +264,14 @@ struct HapticTimelineSegment: Identifiable, Hashable {
         case finalPulse
     }
 
+    /// The step's index; the step count for the final pulse.
     let id: Int
     let kind: Kind
     /// Nominal length; `nil` for an effect whose length isn't documented.
     let duration: Duration?
+
+    /// The step's number, from 1; `nil` for the final pulse, which isn't a step of the pattern.
+    var number: Int? { kind == .finalPulse ? nil : id + 1 }
 
     /// The length drawn: the nominal one, or a placeholder for an unknown one.
     var drawnMilliseconds: Int { duration?.milliseconds ?? Self.unknownPlaceholder }
@@ -186,7 +284,7 @@ struct HapticTimelineSegment: Identifiable, Hashable {
             default: HapticTimelineSegment(id: index, kind: .pause, duration: step.duration)
             }
         }
-        if let finalPulse {
+        if let finalPulse, !steps.isEmpty {
             segments.append(HapticTimelineSegment(id: steps.count, kind: .finalPulse, duration: finalPulse))
         }
         return segments
@@ -208,5 +306,18 @@ struct HapticTimelineSegment: Identifiable, Hashable {
         case .effects: segments(pattern.effectSteps ?? [])
         default: segments(pattern.steps ?? [], finalPulse: finalPulse)
         }
+    }
+
+    /// The segment that should be playing `elapsed` after the playback started, from nominal lengths: an
+    /// estimate, since no firmware reports its progress. An effect of unknown length stays current until
+    /// the end, since when it ends isn't known. `nil` once every known length has passed.
+    static func estimatedSegment(at elapsed: Duration, in segments: [HapticTimelineSegment]) -> Int? {
+        var start = Duration.zero
+        for segment in segments {
+            guard let duration = segment.duration else { return segment.id }
+            if elapsed < start + duration { return segment.id }
+            start += duration
+        }
+        return nil
     }
 }
