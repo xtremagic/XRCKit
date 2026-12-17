@@ -3,8 +3,8 @@ import Foundation
 /// Three values along the remote's axes.
 ///
 /// In ``XRCMotionSample/value`` and ``XRCOrientation/up``, the axes are the remote's own, like an iPhone's:
-/// with the remote's face toward you and its top up, x points to its right side, y to its top, and z out of
-/// its face. See <doc:UsingMotion> for how they were determined.
+/// with the remote's face (the side with its screen) toward you and its top up, x points to its right side,
+/// y to its top, and z out of its face. See <doc:UsingMotion> for how they were determined.
 public struct XRCMotionVector: Hashable, Sendable, CustomStringConvertible {
     public var x: Double
     public var y: Double
@@ -78,9 +78,9 @@ public struct XRCOrientation: Hashable, Sendable {
     /// Which way the remote is turned, within the angles of ``XRCOrientationSettings``.
     @nonexhaustive
     public enum Position: Hashable, Sendable, CustomStringConvertible {
-        /// Lying with its face up.
+        /// Lying with its face up: its screen toward the ceiling.
         case faceUp
-        /// Lying with its face down.
+        /// Lying with its face down: its screen against the table.
         case faceDown
         /// Standing on its bottom end, top up.
         case upright
@@ -176,19 +176,24 @@ public struct XRCOrientationSettings: Hashable, Sendable {
     }
 }
 
-/// The remote's axes and its accelerometer chip's.
+/// The remote's axes and its motion chip's.
 ///
-/// Measured on the remote (2026-09-29): the chip reads −1 g on Z face up, +1 g on
-/// Y upright and +1 g on X with the left side up. So the chip's X points to the remote's left, Y to its top
-/// and Z out of its back: the remote's axes are the chip's turned half a turn around Y. The gyroscope is in
-/// the same chip and shares its axes (deduced from the chip, not measured).
+/// The remote's face is the side with its screen. On an XRC with a screen (2026-12-17) the chip reads
+/// +1 g on Z with the screen up and +1 g on Y upright, so its Z points out of the screen and its Y to the top;
+/// the chip's axes are right-handed (ST's datasheet, "Pin connections"), so its X points to the remote's
+/// right. The remote's axes are the chip's. X wasn't measured on that remote.
+///
+/// History: a measurement on a prototype without a screen (2026-09-29) found Z pointing out of the other
+/// side, and XRCKit 0.1 and 0.2 used the chip's axes turned half a turn around Y: face up and face down were
+/// swapped on remotes with a screen, and so were the left and right sides.
+///
+/// The gyroscope is in the same chip and shares its axes (from the datasheet, not measured).
 enum MotionAxes {
     static func remoteAxes(from sensor: XRCMotionVector) -> XRCMotionVector {
-        XRCMotionVector(x: -sensor.x, y: sensor.y, z: -sensor.z)
+        sensor
     }
 
-    /// The same transformation: half a turn is its own inverse.
     static func sensorAxes(from remote: XRCMotionVector) -> XRCMotionVector {
-        remoteAxes(from: remote)
+        remote
     }
 }

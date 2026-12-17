@@ -26,8 +26,9 @@ while a stream runs: they hold the latest values.
 
 ## Axes and units
 
-Values are expressed in the remote's own axes, like an iPhone's: with the remote's face toward you and its
-top up, x points right, y toward the top, z out of the face.
+Values are expressed in the remote's own axes, like an iPhone's: with the remote's face (the side with its
+screen) toward you and its top up, x points right, y toward the top, z out of the screen. Lying with its
+screen toward the ceiling, the remote is face up and measures about +1 g on z.
 
 | Sensor | Unit | Range of firmware 2.1.x | Resolution |
 | --- | --- | --- | --- |
@@ -40,8 +41,10 @@ top up, x points right, y toward the top, z out of the face.
 - The remote sends values already converted to g and degrees per second; the chip's raw counts aren't
   available. ``XRCMotionSample/sensorValue`` keeps the values in the order the chip reports them, for
   diagnostics.
-- The axes were measured on a prototype for the accelerometer; the gyroscope shares the chip and is
-  assumed to use the same axes. Both are to be confirmed on production remotes.
+- On an XRC with a screen, the accelerometer's z (screen up and down) and y (upright) were checked; x
+  follows from the chip's right-handed axes and wasn't measured. The gyroscope shares the chip and its
+  axes. XRCKit 0.2 and earlier used axes measured on a prototype without a screen, whose z pointed out of
+  the other side: face up and face down, and the left and right sides, were swapped.
 
 ## Rate and timing
 
@@ -50,8 +53,8 @@ irregularly**, with bursts and gaps (for example during a vibration). ``XRCMotio
 ``XRCMotion/gyroscopeRate`` report the rate actually received over the last two seconds.
 
 ``XRCMotionSample/receivedAt`` is the time the iPhone received the reading. The remote doesn't timestamp
-its readings: don't integrate them over time as if they were evenly spaced, and don't compute a heading by
-integrating the gyroscope, which would drift.
+its readings: don't integrate them over time as if they were evenly spaced. An angle integrated from the
+gyroscope drifts unless its offset at rest is removed; see <doc:DetectingTurns>.
 
 ## Orientation
 
@@ -63,8 +66,12 @@ integrating the gyroscope, which would drift.
 - ``XRCOrientation/isStill``: whether the remote has been still for a short time;
 - ``XRCOrientation/up``: the direction away from the ground, in the remote's axes.
 
-The remote has no compass: XRCKit never reports a heading. Turning the remote flat on a table changes
-nothing.
+Turning the remote flat on a table (yaw) doesn't change the direction of gravity, so it changes neither
+the position, the pitch nor the roll. The gyroscope **detects** that rotation: the component of
+``XRCMotion/rotationRate`` along ``XRCOrientation/up`` is its speed, positive counterclockwise seen from
+above. The remote has no compass (magnetometer): XRCKit never reports a heading. Its experimental turn
+recognition (``XRCMotion/turns(settings:)``) and relative rotation (``XRCRotationTracker``) are described in
+<doc:DetectingTurns>.
 
 A position changes only when it is stable: it is entered within ``XRCOrientationSettings/enterAngle`` of
 its axis, kept up to ``XRCOrientationSettings/exitAngle``, and held for

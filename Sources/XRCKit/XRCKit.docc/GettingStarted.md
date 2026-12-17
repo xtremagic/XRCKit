@@ -33,15 +33,22 @@ the first time XRCKit uses Bluetooth:
 
 ## Create the remote
 
-Create one ``XRCRemote`` and keep it, for example in your app's state:
+Create one ``XRCRemote`` for the life of your app and keep it, for example in your `App`'s state, and
+pass it to your views:
 
 ```swift
-@State private var remote = XRCRemote()
+@main
+struct MyApp: App {
+    @State private var remote = XRCRemote()
+    // ...
+}
 ```
 
-Creating it has no effect on Bluetooth. Call ``XRCRemote/start()`` when your app is ready to use the
-remote: XRCKit then reconnects to the remote the user chose earlier, if there is one, and keeps
-reconnecting to it when it comes back in range. Without a selection, `start()` does nothing visible.
+If the user chose a remote earlier, XRCKit connects to it right away and keeps reconnecting to it when it
+comes back in range or wakes up; it never connects to another remote. Without a selection, creating it has
+no effect on Bluetooth and shows no permission prompt. To connect only when your app decides, set
+``XRCConfiguration/connectsAutomatically`` to false and call ``XRCRemote/start()``. See
+<doc:StayingConnected>.
 
 ## Let the user choose a remote
 
@@ -115,9 +122,13 @@ shows the remote's name on its screen and pulses three times.
 
 ## Disconnect and forget
 
-- ``XRCRemote/disconnect()`` disconnects and stops reconnecting, but keeps the selection.
+- ``XRCRemote/disconnect()`` disconnects at the user's request and stops reconnecting, but keeps the
+  selection. The request is remembered: the next launch doesn't connect either, until
+  ``XRCRemote/start()``.
+- ``XRCRemote/pause()`` lets go of the remote for a while, without remembering it, and
+  ``XRCRemote/resume()`` connects again.
 - ``XRCRemote/forget()`` disconnects and forgets the remote. With the system picker, the remote is also
-  removed from the system's accessories.
+  removed from the system's accessories, for every app on the iPhone.
 
 ## UIKit
 

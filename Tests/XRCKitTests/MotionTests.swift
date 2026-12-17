@@ -46,7 +46,7 @@ struct MotionTests {
         await h.settle()
         let sample = try #require(first.received.last)
         #expect(sample.value == XRCMotionVector(x: 0.25, y: -0.5, z: 0.75))
-        #expect(sample.sensorValue == XRCMotionVector(x: -0.25, y: -0.5, z: -0.75))
+        #expect(sample.sensorValue == XRCMotionVector(x: 0.25, y: -0.5, z: 0.75))   // the chip's axes are the remote's
         #expect(second.received == first.received)
         #expect(h.remote.motion.acceleration == sample)
 
@@ -91,7 +91,7 @@ struct MotionTests {
         a.rest(.faceUp)   // not subscribed: not delivered by Bluetooth
         await h.settle()
         #expect(rates.received.map(\.value) == [XRCMotionVector(x: 10, y: -20, z: 30)])
-        #expect(rates.received.first?.sensorValue == XRCMotionVector(x: -10, y: -20, z: -30))
+        #expect(rates.received.first?.sensorValue == XRCMotionVector(x: 10, y: -20, z: 30))
         #expect(h.remote.motion.rotationRate?.value.z == 30)
         #expect(h.remote.motion.acceleration == nil)
         rates.cancel()

@@ -111,8 +111,9 @@ public final class XRCSimulator {
     /// The selection mode is resolved as on a device: `XRCSelectionMode.automatic` uses AccessorySetupKit
     /// when the app's Info.plist declares it. The selection is remembered per
     /// `XRCConfiguration.selectionKey` inside this simulator, as an app's preferences would be: creating
-    /// a new `XRCRemote` with the same key is like relaunching the app. Virtual remotes keep their state
-    /// meanwhile (their screen, their image buffer), as real ones do.
+    /// a new `XRCRemote` with the same key is like relaunching the app: with
+    /// `XRCConfiguration.connectsAutomatically`, it connects to the remembered remote by itself. Virtual
+    /// remotes keep their state meanwhile (their screen, their image buffer), as real ones do.
     public func makeRemote(configuration: XRCConfiguration = XRCConfiguration()) -> XRCRemote {
         let mode = XRCRemote.resolve(configuration.selectionMode, infoDictionary: Bundle.main.infoDictionary)
         let central = makeCentral()
@@ -663,6 +664,16 @@ package final class SimulatedPicker: XRCPicker {
 /// The app's remembered selection, in memory.
 @MainActor
 package final class MemoryStore: XRCSelectionStore {
-    package var selection: XRCRemoteIdentity?
-    package init(_ selection: XRCRemoteIdentity? = nil) { self.selection = selection }
+    package var selection: XRCRemoteIdentity? {
+        didSet { if selection?.id != oldValue?.id { disconnectedOnRequest = false } }
+    }
+    private var disconnectedOnRequest = false
+    package var isDisconnectedOnRequest: Bool {
+        get { selection != nil && disconnectedOnRequest }
+        set { disconnectedOnRequest = selection != nil && newValue }
+    }
+    package init(_ selection: XRCRemoteIdentity? = nil, disconnectedOnRequest: Bool = false) {
+        self.selection = selection
+        self.disconnectedOnRequest = selection != nil && disconnectedOnRequest
+    }
 }

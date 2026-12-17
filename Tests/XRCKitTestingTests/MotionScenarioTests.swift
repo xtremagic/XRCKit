@@ -23,6 +23,23 @@ struct MotionScenarioTests {
         virtual.stopMotion()
     }
 
+    @Test("Like a real XRC's chip, a virtual remote reads +1 g on Z screen up and −1 g screen down", arguments: [
+        (XRCOrientation.Position.faceUp, 1.0), (.faceDown, -1.0),
+    ])
+    func screenSideReadings(_ position: XRCOrientation.Position, z: Double) async throws {
+        let (simulator, virtual, remote) = try await connectedRemote()
+        let samples = Recorder(remote.motion.accelerations())
+        await simulator.settle()
+        virtual.startMotion(.position(position))
+        await simulator.advance(by: .seconds(1))
+        let last = try #require(samples.values.last)
+        #expect(abs(last.sensorValue.z - z) < 0.01)
+        #expect(abs(last.value.z - z) < 0.01)
+        #expect(remote.motion.orientation?.position == position)
+        samples.cancel()
+        virtual.stopMotion()
+    }
+
     @Test("A tilt to the left: from face up to the left side, with the gyroscope turning")
     func tilt() async throws {
         let (simulator, virtual, remote) = try await connectedRemote()
@@ -132,5 +149,31 @@ struct MotionScenarioTests {
         samples.cancel()
         await simulator.advance(by: .seconds(1))
         #expect(!virtual.isStreamingRotation)
+    }
+}
+
+@MainActor
+@Suite("Virtual remotes: turns")
+struct TurnScenarioTests {
+    @Test("A quarter turn clockwise on a virtual remote is reported once; the sensors go off with the stream")
+    func quarterTurn() async throws {
+        let (simulator, virtual, remote) = try await connectedRemote()
+        let turns = Recorder(remote.motion.turns())
+        await simulator.settle()
+        #expect(virtual.isStreamingAcceleration)
+        #expect(remote.motion.gyroscopeState == .on)
+        // Around +Z, face up: negative is clockwise seen from above.
+        virtual.startMotion(.still(for: .seconds(1))
+            .then(.rotation(around: XRCMotionVector(x: 0, y: 0, z: 1), degreesPerSecond: -90, for: .seconds(1)))
+            .then(.still(for: .seconds(2))))
+        await simulator.advance(by: .seconds(4))
+        #expect(turns.values.count == 1)
+        #expect(turns.values.first?.direction == .clockwise)
+        #expect(turns.values.first?.size == .quarter)
+        turns.cancel()
+        await simulator.advance(by: .milliseconds(200))
+        #expect(remote.motion.gyroscopeState == .off)
+        #expect(remote.motion.accelerometerState == .off)
+        virtual.stopMotion()
     }
 }

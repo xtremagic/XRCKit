@@ -63,12 +63,12 @@ enum DraftRecord {
 }
 
 /// Accelerometer and Gyroscope values: three Float32
-/// little-endian, in the sensor chip's axes. The chip's X points to the remote's left, Y to its top, Z out
-/// of its back (measured on the remote, 2026-09-29): the remote's X and Z are the chip's, negated.
+/// little-endian, in the sensor chip's axes, which are the remote's: X to its right, Y to its top, Z out of
+/// its screen (XRC with a screen, 2026-12-17).
 enum SensorValue {
     static func encode(remoteX x: Double, y: Double, z: Double) -> Data {
         var data = Data(capacity: 12)
-        for value in [-x, y, -z] {
+        for value in [x, y, z] {
             let bits = Float(value).bitPattern
             data.append(contentsOf: [UInt8(bits & 0xFF), UInt8(bits >> 8 & 0xFF), UInt8(bits >> 16 & 0xFF), UInt8(bits >> 24)])
         }

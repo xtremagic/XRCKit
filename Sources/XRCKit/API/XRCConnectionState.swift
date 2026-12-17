@@ -6,7 +6,8 @@
 public enum XRCConnectionState: Hashable, Sendable, CustomStringConvertible {
     /// No remote has been selected.
     case noSelection
-    /// A remote is selected, but XRCKit isn't trying to reach it (not started, or disconnected on request).
+    /// A remote is selected, but XRCKit isn't trying to reach it: not started, paused, or disconnected on
+    /// request.
     case idle
     /// XRCKit is waiting for the selected remote: it is away, off, asleep, or Bluetooth is unavailable.
     /// XRCKit never connects to another remote meanwhile.

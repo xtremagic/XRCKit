@@ -63,14 +63,46 @@ struct OrientationTests {
         #expect(after.position == .faceUp)
     }
 
-    @Test("Sensor axes: the chip's readings map to the remote's axes as measured on the prototype")
+    @Test("Sensor axes: screen up is face up, screen down face down, as measured on an XRC with a screen")
     func axes() {
-        // Chip: −1 g on Z face up, +1 g on Y upright, +1 g on X with the left side up.
-        #expect(MotionAxes.remoteAxes(from: XRCMotionVector(x: 0, y: 0, z: -1)) == OrientationEstimator.axis(of: .faceUp))
+        // Chip: +1 g on Z with the screen up, −1 g with the screen against the table, +1 g on Y upright.
+        #expect(MotionAxes.remoteAxes(from: XRCMotionVector(x: 0, y: 0, z: 1)) == OrientationEstimator.axis(of: .faceUp))
+        #expect(MotionAxes.remoteAxes(from: XRCMotionVector(x: 0, y: 0, z: -1)) == OrientationEstimator.axis(of: .faceDown))
         #expect(MotionAxes.remoteAxes(from: XRCMotionVector(x: 0, y: 1, z: 0)) == OrientationEstimator.axis(of: .upright))
-        #expect(MotionAxes.remoteAxes(from: XRCMotionVector(x: 1, y: 0, z: 0)) == OrientationEstimator.axis(of: .leftSideUp))
+        // Right-handed chip axes: with the screen toward you and the top up, X points right.
+        #expect(MotionAxes.remoteAxes(from: XRCMotionVector(x: 1, y: 0, z: 0)) == OrientationEstimator.axis(of: .rightSideUp))
         let any = XRCMotionVector(x: 0.1, y: -0.2, z: 0.3)
         #expect(MotionAxes.sensorAxes(from: MotionAxes.remoteAxes(from: any)) == any)
+    }
+
+    @Test("Raw chip readings give the positions, pitch and roll seen on the remote")
+    func chipReadingsToOrientation() throws {
+        func orientation(_ chip: XRCMotionVector) throws -> XRCOrientation {
+            var estimator = OrientationEstimator(settings: XRCOrientationSettings())
+            return try #require(feed(&estimator, Array(repeating: MotionAxes.remoteAxes(from: chip), count: 10)))
+        }
+        let screenUp = try orientation(XRCMotionVector(x: 0, y: 0, z: 1))
+        #expect(screenUp.position == .faceUp)
+        #expect(abs(screenUp.pitch) < 0.001)
+        #expect(abs(try #require(screenUp.roll)) < 0.001)
+        let screenDown = try orientation(XRCMotionVector(x: 0, y: 0, z: -1))
+        #expect(screenDown.position == .faceDown)
+        #expect(abs(abs(try #require(screenDown.roll)) - 180) < 0.001)
+        let upright = try orientation(XRCMotionVector(x: 0, y: 1, z: 0))
+        #expect(upright.position == .upright)
+        #expect(abs(upright.pitch - 90) < 0.001)
+        let upsideDown = try orientation(XRCMotionVector(x: 0, y: -1, z: 0))
+        #expect(upsideDown.position == .upsideDown)
+        #expect(abs(upsideDown.pitch + 90) < 0.001)
+        let leftUp = try orientation(XRCMotionVector(x: -1, y: 0, z: 0))
+        #expect(leftUp.position == .leftSideUp)
+        #expect(abs(try #require(leftUp.roll) - 90) < 0.001)
+        let rightUp = try orientation(XRCMotionVector(x: 1, y: 0, z: 0))
+        #expect(rightUp.position == .rightSideUp)
+        #expect(abs(try #require(rightUp.roll) + 90) < 0.001)
+        // Top raised by 30°, screen up: positive pitch, as before the fix.
+        let raised = try orientation(XRCMotionVector(x: 0, y: 0.5, z: 0.866))
+        #expect(abs(raised.pitch - 30) < 0.1)
     }
 
     @Test("A position changes only after it has held for the minimum duration")

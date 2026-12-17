@@ -17,14 +17,17 @@ struct Harness {
     let store: MemoryStore
     let remote: XRCRemote
 
+    /// `connectsAutomatically` is off by default: these engine tests call `start()` themselves.
     init(world: SimulatedWorld = SimulatedWorld(), mode: XRCSelectionMode = .coreBluetooth,
-         store: MemoryStore = MemoryStore()) {
+         store: MemoryStore = MemoryStore(), connectsAutomatically: Bool = false) {
         self.world = world
         self.central = world.makeCentral()
         self.picker = SimulatedPicker()
         self.store = store
+        var configuration = XRCConfiguration()
+        configuration.connectsAutomatically = connectsAutomatically
         self.remote = XRCRemote(
-            configuration: XRCConfiguration(),
+            configuration: configuration,
             resolvedMode: mode,
             backend: XRCBackend(central: central, picker: mode == .accessorySetupKit ? picker : nil, store: store,
                                 clock: world.clock))

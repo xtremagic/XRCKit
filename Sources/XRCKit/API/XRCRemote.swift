@@ -65,6 +65,12 @@ public final class XRCRemote {
     @ObservationIgnored let hub: EventHub
     @ObservationIgnored private let log: Logger?
     @ObservationIgnored private var isStarted = false
+    /// ``pause()`` stopped a connection that was started: ``resume()`` starts it again.
+    @ObservationIgnored private var isPaused = false
+    /// The automatic connection planned at creation, run on the next turn of the main actor so that an
+    /// instance discarded at once (a SwiftUI view's initial value evaluated again) never uses Bluetooth.
+    /// Any call that starts, stops or changes the connection replaces it.
+    @ObservationIgnored private var automaticStart: Task<Void, Never>?
     @ObservationIgnored private var isActivated = false
     /// Incremented whenever a connection ends or a new one begins; work from an older connection is dropped.
     @ObservationIgnored private(set) var epoch = 0
@@ -160,7 +166,12 @@ public final class XRCRemote {
 
     // MARK: Creation
 
-    /// Creates a remote. No Bluetooth activity, no permission prompt.
+    /// Creates a remote.
+    ///
+    /// Without a remembered remote, nothing happens: no Bluetooth activity, no permission prompt. With one,
+    /// XRCKit starts connecting to it at once if ``XRCConfiguration/connectsAutomatically`` is true (the
+    /// default) and the app didn't disconnect it with ``disconnect()``; otherwise the remote stays
+    /// ``XRCConnectionState/idle`` until ``start()``.
     public convenience init(configuration: XRCConfiguration = XRCConfiguration()) {
         let mode = Self.resolve(configuration.selectionMode, infoDictionary: Bundle.main.infoDictionary)
         let restoreIdentifier = configuration.selectionKey.map { "XRCKit.central.\($0)" } ?? "XRCKit.central"
@@ -186,6 +197,30 @@ public final class XRCRemote {
         backend.central.onEvent = { [weak self] event in self?.handle(event) }
         backend.picker?.onKnownRemotes = { [weak self] known in self?.reconcile(known) }
         backend.picker?.onRemoval = { [weak self] id in self?.removedOutsideApp(id) }
+        if configuration.connectsAutomatically, selection != nil, !backend.store.isDisconnectedOnRequest {
+            connectionState = .connecting
+            automaticStart = Task { [weak self] in
+                guard !Task.isCancelled else { return }
+                self?.startAutomatically()
+            }
+        }
+    }
+
+    private func startAutomatically() {
+        guard automaticStart != nil else { return }
+        automaticStart = nil
+        guard selection != nil, !backend.store.isDisconnectedOnRequest else { return }
+        log?.info("connecting automatically to the remembered remote")
+        beginConnecting()
+    }
+
+    /// Replaces the automatic connection planned at creation. Returns whether one was planned.
+    @discardableResult
+    private func cancelAutomaticStart() -> Bool {
+        guard let automaticStart else { return false }
+        automaticStart.cancel()
+        self.automaticStart = nil
+        return true
     }
 
     package nonisolated static func resolve(_ mode: XRCSelectionMode, infoDictionary: [String: Any]?) -> XRCSelectionMode {
@@ -210,10 +245,19 @@ public final class XRCRemote {
 
     /// Connects to the remembered remote, if there is one, and keeps reconnecting to it.
     ///
-    /// Without a selection, Bluetooth isn't used yet (no permission prompt) and nothing is connected:
-    /// call ``select()``, or ``nearbyRemotes()`` and ``select(_:)``. Calling `start()` again has no
-    /// further effect.
+    /// Use it when the user asks to connect: it cancels an earlier ``disconnect()``, so the remote is also
+    /// connected automatically at the next launch. Without a selection, Bluetooth isn't used yet (no permission
+    /// prompt) and nothing is connected: call ``select()``, or ``nearbyRemotes()`` and ``select(_:)``.
+    /// Calling `start()` again has no further effect.
     public func start() {
+        cancelAutomaticStart()
+        if selection != nil, backend.store.isDisconnectedOnRequest { backend.store.isDisconnectedOnRequest = false }
+        isPaused = false
+        beginConnecting()
+    }
+
+    /// Starts connecting without changing what is remembered.
+    private func beginConnecting() {
         let wasStarted = isStarted
         isStarted = true
         guard selection != nil else { return }
@@ -222,9 +266,44 @@ public final class XRCRemote {
         if !wasStarted { requestConnection() }
     }
 
-    /// Disconnects from the selected remote and stops reconnecting until ``start()`` or a new selection.
-    /// The selection is kept.
+    /// Disconnects from the selected remote at the user's request, and stops reconnecting until ``start()``
+    /// or a new selection. The selection is kept.
+    ///
+    /// The request is remembered: with ``XRCConfiguration/connectsAutomatically``, the remote isn't connected
+    /// automatically at the next launch either. To let go of the remote for a while without remembering it,
+    /// when the user didn't ask, use ``pause()``. A lost connection or the app's termination is never taken
+    /// as a request.
     public func disconnect() {
+        cancelAutomaticStart()
+        if selection != nil { backend.store.isDisconnectedOnRequest = true }
+        isPaused = false
+        stopConnecting()
+        log?.info("disconnected on request")
+    }
+
+    /// Lets go of the remote for a while, without remembering it: disconnects and stops reconnecting until
+    /// ``resume()`` or ``start()``. The next launch connects as usual.
+    ///
+    /// Use it when the app lets go of the remote on its own, for example while it is in the background, so
+    /// that the remote can go to sleep or serve another app or iPhone: Core Bluetooth keeps the connection
+    /// of a suspended app. Use ``disconnect()`` when the user asks. Does nothing if XRCKit isn't connecting.
+    public func pause() {
+        let wasPlanned = cancelAutomaticStart()
+        guard isStarted || wasPlanned else { return }
+        isPaused = true
+        stopConnecting()
+        log?.info("paused")
+    }
+
+    /// Connects again after ``pause()``. Does nothing otherwise: it never overrides ``disconnect()``.
+    public func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        log?.info("resumed")
+        beginConnecting()
+    }
+
+    private func stopConnecting() {
         isStarted = false
         cancelTimers()
         let id = selection?.id
@@ -232,7 +311,6 @@ public final class XRCRemote {
         if let id { backend.central.cancelConnection(id) }
         connectionState = selection == nil ? .noSelection : .idle
         resumeWaiters(.failure(.notConnected))
-        log?.info("disconnected on request")
     }
 
     /// Forgets the selected remote: disconnects, and XRCKit no longer remembers or reconnects to it.
@@ -240,10 +318,12 @@ public final class XRCRemote {
     /// In ``XRCSelectionMode/accessorySetupKit`` mode the remote is also removed from the system's list of
     /// accessories, which may affect other apps that use it; the system may ask the user to confirm.
     public func forget() {
+        cancelAutomaticStart()
         guard let old = selection else { return }
         // Record the intent before cancelling: the cancellation reports a disconnection.
         selection = nil
         backend.store.selection = nil
+        isPaused = false
         device = nil
         cancelTimers()
         endLink()
@@ -263,7 +343,8 @@ public final class XRCRemote {
         if connectionState == .connected { return }
         guard selection != nil else { throw .noSelection }
         if availability == .unauthorized || availability == .unsupported { throw .bluetoothUnavailable(availability) }
-        guard isStarted else { throw .notConnected }
+        // A connection planned at creation counts as started.
+        guard isStarted || automaticStart != nil else { throw .notConnected }
         let id = UUID()
         let result: Result<Void, XRCError> = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -685,11 +766,15 @@ public final class XRCRemote {
     }
 
     private func adopt(_ identity: XRCRemoteIdentity) {
+        cancelAutomaticStart()
         let old = selection
         if old?.id == identity.id, isStarted, link != nil { return }
         // Record the intent before cancelling the previous remote: the cancellation reports a disconnection.
         selection = identity
         backend.store.selection = identity
+        // A new selection is a request to connect.
+        backend.store.isDisconnectedOnRequest = false
+        isPaused = false
         isStarted = true
         if let old, old.id != identity.id {
             device = nil
@@ -960,9 +1045,11 @@ public final class XRCRemote {
 
     private func removedOutsideApp(_ id: UUID) {
         guard id == selection?.id else { return }
+        cancelAutomaticStart()
         log?.info("selected remote removed outside the app")
         selection = nil
         backend.store.selection = nil
+        isPaused = false
         device = nil
         cancelTimers()
         endLink()
@@ -974,6 +1061,7 @@ public final class XRCRemote {
     /// Released by its owner: its timers stop, its nearby-remotes stream ends, and a playback in progress
     /// ends on XRCKit's side, so that no task keeps waiting for a remote that no longer exists.
     isolated deinit {
+        automaticStart?.cancel()
         cancelTimers()
         for timer in waiterTimeouts.values { timer.cancel() }
         endNearbySession()

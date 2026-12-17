@@ -1,7 +1,7 @@
 # ``XRCKit``
 
 Use an XRC Bluetooth LE remote in your app: choose it, stay connected, receive button presses, make it
-vibrate, show texts and images on its screen and follow its motion.
+vibrate, show texts and images on its screen and follow its motion, including its turns (experimental).
 
 ## Overview
 
@@ -10,12 +10,13 @@ your app needs the remote, and observe its properties from SwiftUI or UIKit.
 
 XRCKit follows a few rules you can rely on:
 
-- Nothing happens until you ask: creating an ``XRCRemote`` doesn't use Bluetooth or show a permission
-  prompt.
 - The user always chooses the remote explicitly. XRCKit never connects to a remote the user didn't choose,
-  and never switches to another remote while the chosen one is away.
-- After a voluntary ``XRCRemote/disconnect()``, XRCKit doesn't reconnect until you call
-  ``XRCRemote/start()`` again.
+  and never switches to another remote while the chosen one is away. Until a remote is chosen, creating an
+  ``XRCRemote`` doesn't use Bluetooth or show a permission prompt.
+- Once chosen, the remote is connected automatically, at each launch and after each loss, unless you turn
+  ``XRCConfiguration/connectsAutomatically`` off.
+- After a voluntary ``XRCRemote/disconnect()``, XRCKit doesn't reconnect, not even at the next launch,
+  until you call ``XRCRemote/start()`` again.
 - An event is delivered once, in order, and never replayed after a reconnection.
 
 XRCKit works with remotes running firmware 2.1.x and with the 2.2 protocol. ``XRCRemote/device`` tells
@@ -30,6 +31,7 @@ remotes run XRCKit's real engine, without Bluetooth.
 
 - <doc:GettingStarted>
 - <doc:ChoosingARemote>
+- <doc:StayingConnected>
 - ``XRCRemote``
 - ``XRCConfiguration``
 
@@ -95,6 +97,14 @@ remotes run XRCKit's real engine, without Bluetooth.
 - ``XRCOrientation``
 - ``XRCOrientationSettings``
 - ``XRCSensorState``
+
+### Turns (experimental)
+
+- <doc:DetectingTurns>
+- ``XRCTurn``
+- ``XRCTurnSettings``
+- ``XRCTurnDetector``
+- ``XRCRotationTracker``
 
 ### Errors
 

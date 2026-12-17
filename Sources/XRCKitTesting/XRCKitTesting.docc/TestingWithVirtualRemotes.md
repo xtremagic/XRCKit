@@ -129,7 +129,7 @@ virtualRemote.returnToRange()              // XRCKit reconnects on its own
 await simulator.settle()
 // .connected
 
-remote.disconnect()                        // a voluntary disconnection
+remote.disconnect()                        // a voluntary disconnection, remembered
 await simulator.settle()
 // .idle, until start()
 remote.start()
@@ -139,7 +139,10 @@ await simulator.settle()
 
 ``XRCVirtualRemote/powerOff()``, ``XRCVirtualRemote/powerOn()`` and ``XRCVirtualRemote/restart()`` act
 on the remote itself: a restart clears its screen and its input states, as a real boot does. Creating a
-new `XRCRemote` from the same simulator is like relaunching the app: the remote keeps its state.
+new `XRCRemote` from the same simulator is like relaunching the app: the remote keeps its state, and the
+new `XRCRemote` connects to the remembered remote by itself, unless the earlier one called `disconnect()`
+or `XRCConfiguration/connectsAutomatically` is false. Releasing an `XRCRemote` doesn't end its simulated
+connection: call `pause()` on it first to stand for the end of the earlier launch.
 
 ### 10. Simulate an error
 

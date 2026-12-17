@@ -25,6 +25,11 @@ public enum XRCSelectionMode: Hashable, Sendable, CustomStringConvertible {
 public struct XRCConfiguration: Sendable {
     /// How remotes are discovered and chosen. Default: ``XRCSelectionMode/automatic``.
     public var selectionMode: XRCSelectionMode = .automatic
+    /// Connects to the remembered remote as soon as the ``XRCRemote`` is created, as if the app called
+    /// ``XRCRemote/start()``, unless the app disconnected it with ``XRCRemote/disconnect()``. Only the remote
+    /// the user chose is connected: without a selection nothing happens, and the system picker is never shown.
+    /// Set it to false to connect only when the app calls ``XRCRemote/start()``. Default: true.
+    public var connectsAutomatically = true
     /// Opts into Core Bluetooth state restoration, so that the system can relaunch the app for a
     /// Bluetooth event after it was terminated in the background. Requires the `bluetooth-central`
     /// background mode. This is not a guarantee of permanent background operation. Only one ``XRCRemote``

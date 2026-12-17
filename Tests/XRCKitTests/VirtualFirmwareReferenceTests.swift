@@ -26,7 +26,7 @@ struct VirtualFirmwareReferenceTests {
         #expect(FirmwareAttribute.firmwareRevision == GATT.firmwareRevision)
     }
 
-    @Test("Sensor values: three Float32 in the chip's axes, X and Z negated")
+    @Test("Sensor values: three Float32 in the chip's axes, which are the remote's")
     func sensorValues() throws {
         let data = SensorValue.encode(remoteX: 0.5, y: -0.25, z: 1)
         #expect(data.count == 12)
@@ -39,7 +39,7 @@ struct VirtualFirmwareReferenceTests {
             bits |= UInt32(bytes[index * 4 + 3]) << 24
             chip.append(Float(bitPattern: bits))
         }
-        #expect(chip == [-0.5, -0.25, -1])
+        #expect(chip == [0.5, -0.25, 1])
         let decoded = try #require(MotionCodec.decode(data))
         #expect(MotionAxes.remoteAxes(from: decoded) == XRCMotionVector(x: 0.5, y: -0.25, z: 1))
     }

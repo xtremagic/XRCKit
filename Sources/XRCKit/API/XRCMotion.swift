@@ -52,8 +52,11 @@ public final class XRCMotion {
     @ObservationIgnored private var accelerationStreams: [UUID: AsyncStream<XRCMotionSample>.Continuation] = [:]
     @ObservationIgnored private var rotationStreams: [UUID: AsyncStream<XRCMotionSample>.Continuation] = [:]
     @ObservationIgnored private var orientationStreams: [UUID: AsyncStream<XRCOrientation>.Continuation] = [:]
+    @ObservationIgnored private var turnStreams: [UUID: TurnStream] = [:]
     /// Open motion streams (resource tests).
-    var streamCount: Int { accelerationStreams.count + rotationStreams.count + orientationStreams.count }
+    var streamCount: Int {
+        accelerationStreams.count + rotationStreams.count + orientationStreams.count + turnStreams.count
+    }
     @ObservationIgnored private var estimator = OrientationEstimator(settings: XRCOrientationSettings())
     /// The position and stillness last delivered by ``orientationChanges()``.
     @ObservationIgnored private var lastChange: (position: XRCOrientation.Position, isStill: Bool)?
@@ -66,6 +69,13 @@ public final class XRCMotion {
     static let sampleBuffer = 32
     /// Orientations kept for a slow consumer of ``orientationChanges()``.
     static let orientationBuffer = 8
+
+    /// A stream of turns and its own detector.
+    struct TurnStream {
+        let continuation: AsyncStream<XRCTurn>.Continuation
+        let settings: XRCTurnSettings
+        var detector: XRCTurnDetector
+    }
 
     enum Sensor {
         case accelerometer, gyroscope
@@ -96,6 +106,7 @@ public final class XRCMotion {
         for continuation in accelerationStreams.values { continuation.finish() }
         for continuation in rotationStreams.values { continuation.finish() }
         for continuation in orientationStreams.values { continuation.finish() }
+        for stream in turnStreams.values { stream.continuation.finish() }
     }
 
     // MARK: Streams
@@ -147,8 +158,29 @@ public final class XRCMotion {
         return stream
     }
 
+    /// **Experimental.** The remote's turns around the vertical, as ``XRCTurnDetector`` recognizes them with
+    /// `settings`, each one shortly after the remote stops turning.
+    ///
+    /// Uses the accelerometer and the gyroscope, like ``accelerations()`` and ``rotationRates()``. Each stream
+    /// has its own detector. A turn interrupted by a disconnection isn't reported. See <doc:DetectingTurns>.
+    public func turns(settings: XRCTurnSettings = .standard) -> AsyncStream<XRCTurn> {
+        let (stream, continuation) = AsyncStream<XRCTurn>.makeStream(bufferingPolicy: .bufferingNewest(Self.orientationBuffer))
+        let id = UUID()
+        turnStreams[id] = TurnStream(continuation: continuation, settings: settings,
+                                     detector: XRCTurnDetector(settings: settings))
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in self?.removeStream(id) }
+        }
+        streamsChanged(.accelerometer, added: true)
+        streamsChanged(.gyroscope, added: true)
+        return stream
+    }
+
     private func removeStream(_ id: UUID) {
-        if accelerationStreams.removeValue(forKey: id) != nil || orientationStreams.removeValue(forKey: id) != nil {
+        if turnStreams.removeValue(forKey: id) != nil {
+            streamsChanged(.accelerometer, added: false)
+            streamsChanged(.gyroscope, added: false)
+        } else if accelerationStreams.removeValue(forKey: id) != nil || orientationStreams.removeValue(forKey: id) != nil {
             streamsChanged(.accelerometer, added: false)
         } else if rotationStreams.removeValue(forKey: id) != nil {
             streamsChanged(.gyroscope, added: false)
@@ -157,8 +189,8 @@ public final class XRCMotion {
 
     private func isWanted(_ sensor: Sensor) -> Bool {
         switch sensor {
-        case .accelerometer: !accelerationStreams.isEmpty || !orientationStreams.isEmpty
-        case .gyroscope: !rotationStreams.isEmpty
+        case .accelerometer: !accelerationStreams.isEmpty || !orientationStreams.isEmpty || !turnStreams.isEmpty
+        case .gyroscope: !rotationStreams.isEmpty || !turnStreams.isEmpty
         }
     }
 
@@ -281,11 +313,17 @@ public final class XRCMotion {
             acceleration = sample
             accelerometerRate = accelerometerMeter.record(time)
             for continuation in accelerationStreams.values { continuation.yield(sample) }
+            for id in turnStreams.keys { turnStreams[id]?.detector.acceleration(sample) }
             updateOrientation(with: sample)
         case .gyroscope:
             rotationRate = sample
             gyroscopeRate = gyroscopeMeter.record(time)
             for continuation in rotationStreams.values { continuation.yield(sample) }
+            for id in turnStreams.keys {
+                if let turn = turnStreams[id]?.detector.rotationRate(sample) {
+                    turnStreams[id]?.continuation.yield(turn)
+                }
+            }
         }
     }
 
@@ -311,6 +349,9 @@ public final class XRCMotion {
             rotationRate = nil
             gyroscopeRate = nil
             gyroscopeMeter = RateMeter()
+            for (id, stream) in turnStreams {
+                turnStreams[id]?.detector = XRCTurnDetector(settings: stream.settings)
+            }
         }
     }
 

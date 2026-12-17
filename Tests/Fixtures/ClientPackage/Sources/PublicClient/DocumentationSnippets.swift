@@ -310,3 +310,51 @@ struct TransferProgress: View {
         }
     }
 }
+
+// Detecting Turns.
+
+@MainActor
+func detectingTurns(_ remote: XRCRemote, nextCard: () -> Void, previousCard: () -> Void, reveal: () -> Void) async {
+    for await turn in remote.motion.turns() {
+        switch (turn.size, turn.direction) {
+        case (.quarter, .clockwise): nextCard()
+        case (.quarter, .counterclockwise): previousCard()
+        case (.half, _): reveal()
+        default: break
+        }
+    }
+    var settings = XRCTurnSettings.standard
+    settings.minimumAngle = 75
+    for await turn in remote.motion.turns(settings: settings) { _ = turn }
+}
+
+@MainActor @Observable
+final class TurnDial {
+    private(set) var angle = 0.0                      // degrees since 0°, positive clockwise
+    @ObservationIgnored private var tracker = XRCRotationTracker()
+    @ObservationIgnored private var zeroed = false
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+
+    func start(_ motion: XRCMotion) {
+        let accelerations = motion.accelerations()
+        let rotations = motion.rotationRates()
+        tasks = [
+            Task { for await sample in accelerations { self.tracker.acceleration(sample) } },
+            Task { for await sample in rotations { self.update(sample) } },
+        ]
+    }
+
+    func stop() {
+        for task in tasks { task.cancel() }   // the sensors go off with the last stream
+        tasks = []
+    }
+
+    private func update(_ sample: XRCMotionSample) {
+        tracker.rotationRate(sample)
+        if tracker.isCalibrated, !zeroed {      // still for a second: 0° is here
+            tracker.reset()
+            zeroed = true
+        }
+        angle = tracker.angle
+    }
+}

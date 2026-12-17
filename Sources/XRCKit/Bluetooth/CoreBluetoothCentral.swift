@@ -11,6 +11,10 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
 
     private let restoreIdentifier: String?
     private var manager: CBCentralManager?
+    /// The manager's delegate (the manager holds it weakly). Only a restoring central gets a delegate that
+    /// implements `centralManager(_:willRestoreState:)`: Core Bluetooth reports an API misuse when a delegate
+    /// implements it without a restore identifier.
+    private var managerDelegate: CentralManagerDelegate?
     private var wantsScan = false
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var discovery: [UUID: Discovery] = [:]
@@ -57,7 +61,10 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
             ownsRestoreIdentifier = true
             options[CBCentralManagerOptionRestoreIdentifierKey] = restoreIdentifier
         }
-        manager = CBCentralManager(delegate: self, queue: nil, options: options)
+        let delegate = Self.makeManagerDelegate(restoring: ownsRestoreIdentifier)
+        delegate.owner = self
+        managerDelegate = delegate
+        manager = CBCentralManager(delegate: delegate, queue: nil, options: options)
     }
 
     func startScan() {
@@ -239,8 +246,14 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
     }
 }
 
-// The manager delivers its callbacks on the main queue (`queue: nil`).
-extension CoreBluetoothCentral: @preconcurrency CBCentralManagerDelegate {
+// MARK: Central manager delegate
+
+extension CoreBluetoothCentral {
+    /// The delegate for a manager created with a restore identifier (`restoring`) or without.
+    static func makeManagerDelegate(restoring: Bool) -> CentralManagerDelegate {
+        restoring ? RestoringCentralManagerDelegate() : CentralManagerDelegate()
+    }
+
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard let value = Self.availability(of: central) else { return }
         if value != .poweredOn {
@@ -288,6 +301,43 @@ extension CoreBluetoothCentral: @preconcurrency CBCentralManagerDelegate {
         discovery[id] = nil
         failAll(on: id, with: .notConnected)
         onEvent?(.disconnected(id: id))
+    }
+}
+
+/// Forwards the manager's callbacks to its ``CoreBluetoothCentral``. The manager delivers them on the main
+/// queue (`queue: nil`). Doesn't implement `centralManager(_:willRestoreState:)`: see
+/// ``RestoringCentralManagerDelegate``.
+@MainActor
+class CentralManagerDelegate: NSObject, @preconcurrency CBCentralManagerDelegate {
+    weak var owner: CoreBluetoothCentral?
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        owner?.centralManagerDidUpdateState(central)
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
+                        advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        owner?.centralManager(central, didDiscover: peripheral, advertisementData: advertisementData, rssi: RSSI)
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        owner?.centralManager(central, didConnect: peripheral)
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        owner?.centralManager(central, didFailToConnect: peripheral, error: error)
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        owner?.centralManager(central, didDisconnectPeripheral: peripheral, error: error)
+    }
+}
+
+/// The delegate of a manager created with a restore identifier: it also receives the restored state.
+@MainActor
+final class RestoringCentralManagerDelegate: CentralManagerDelegate {
+    @objc func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        owner?.centralManager(central, willRestoreState: dict)
     }
 }
 

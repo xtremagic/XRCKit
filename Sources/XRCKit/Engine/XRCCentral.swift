@@ -48,6 +48,9 @@ package protocol XRCPicker: AnyObject {
 @MainActor
 package protocol XRCSelectionStore: AnyObject {
     var selection: XRCRemoteIdentity? { get set }
+    /// The app disconnected the selected remote with ``XRCRemote/disconnect()``: XRCKit doesn't connect to it
+    /// automatically until ``XRCRemote/start()`` or a new selection. False without a selection; forgotten with it.
+    var isDisconnectedOnRequest: Bool { get set }
 }
 
 /// The Bluetooth layer, picker and store used by an ``XRCRemote``.

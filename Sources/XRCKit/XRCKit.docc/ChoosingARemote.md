@@ -48,7 +48,11 @@ The selection is stored on the device (in `UserDefaults` for the Core Bluetooth 
 the accessory picker) and survives relaunches. The identifier is specific to this device: the same
 remote has a different identifier on another iPhone.
 
-If the user removes the remote from the system's accessories (Settings), XRCKit forgets it.
+If the user removes the remote from the system's accessories (Settings), XRCKit forgets it. Conversely,
+``XRCRemote/forget()`` in AccessorySetupKit mode removes the remote from the system's accessories, for
+every app on the iPhone that uses it; the system may ask the user to confirm.
+
+Whether XRCKit connects to the remembered remote by itself is described in <doc:StayingConnected>.
 
 ## Use several remotes at once
 
