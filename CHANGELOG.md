@@ -4,7 +4,15 @@ All notable changes to XRCKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
-## [Unreleased]
+## [0.3.1] — 2026-12-18
+
+A bug fix release, compatible with 0.3.0: no change to the API. Update with
+`.upToNextMinor(from: "0.3.1")`; apps that already use `.upToNextMinor(from: "0.3.0")` receive it.
+
+Tested on the Mac and on the iOS Simulator with virtual remotes. On a real remote (firmware 2.1.2, iPhone
+XS Max with iOS 18.7), in apps that held the Bluetooth permission from an earlier Core Bluetooth version:
+the picker opens, choosing a remote, closing the picker while connected or disconnected on request,
+sharing the remote between apps, and removing it from the system's accessories then choosing it again.
 
 ### Fixed
 

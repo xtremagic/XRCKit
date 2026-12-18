@@ -4,7 +4,7 @@ XRCKit is a Swift package for using an **XRC** Bluetooth LE remote in an iOS app
 their remote, stay connected to it, receive its button presses, make it vibrate, show texts and images on
 its screen and follow its motion, including its turns.
 
-> **Status: 0.3.0, a pre-release.** The API may change before 1.0. XRCKit works with remotes running
+> **Status: 0.3.1, a pre-release.** The API may change before 1.0. XRCKit works with remotes running
 > firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements yet; see
 > `device` for what the connected remote offers. Only part of XRCKit has been checked on a real remote so
 > far (see [Firmware Compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md)); the rest is
@@ -57,7 +57,7 @@ Add the package to your app with Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.3.0")),
+    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.3.1")),
 ],
 targets: [
     .target(name: "MyApp", dependencies: ["XRCKit"]),
@@ -77,7 +77,7 @@ Before 1.0, a minor version may break the API: `.upToNextMinor` keeps your app o
 
 Three version numbers are independent:
 
-- **XRCKit**, this package: Semantic Versioning, tags `vX.Y.Z`; this release is 0.3.0. Changes are listed
+- **XRCKit**, this package: Semantic Versioning, tags `vX.Y.Z`; this release is 0.3.1. Changes are listed
   in [CHANGELOG.md](CHANGELOG.md).
 - **The remote's firmware**: 2.1.x today, and the 2.2 protocol. XRCKit reads it at each connection
   (`device.firmwareVersion`, `device.support`); see
