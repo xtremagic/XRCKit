@@ -68,6 +68,8 @@ simulator.clearHistory()
 
 - How a vibration feels, how bright the screen is, how the remote's font draws a text.
 - Radio conditions, real Bluetooth timings, the iOS Bluetooth stack and the system's permission prompt.
+- The system accessory picker's own rules: the virtual picker answers with
+  ``XRCSimulator/pickerResponse`` and never refuses to open.
 - Behaviors of the firmware not visible in its source, such as the motor's real response time or the
   sensor's real noise.
 - Firmware updates: they are not simulated.

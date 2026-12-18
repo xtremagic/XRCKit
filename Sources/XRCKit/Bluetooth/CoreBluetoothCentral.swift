@@ -56,7 +56,8 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
     func activate() {
         guard manager == nil else { return }
         var options: [String: Any] = [CBCentralManagerOptionShowPowerAlertKey: false]
-        if let restoreIdentifier, !Self.restoreIdentifiersInUse.contains(restoreIdentifier) {
+        // After deactivate(), this central still owns its identifier: its new manager restores too.
+        if let restoreIdentifier, ownsRestoreIdentifier || !Self.restoreIdentifiersInUse.contains(restoreIdentifier) {
             Self.restoreIdentifiersInUse.insert(restoreIdentifier)
             ownsRestoreIdentifier = true
             options[CBCentralManagerOptionRestoreIdentifierKey] = restoreIdentifier
@@ -65,6 +66,30 @@ final class CoreBluetoothCentral: NSObject, XRCCentral {
         delegate.owner = self
         managerDelegate = delegate
         manager = CBCentralManager(delegate: delegate, queue: nil, options: options)
+    }
+
+    func deactivate() {
+        guard let manager else { return }
+        // Detach the manager and its peripherals first: nothing they report from now on reaches XRCKit.
+        managerDelegate?.owner = nil
+        manager.delegate = nil
+        for (id, peripheral) in peripherals {
+            peripheral.delegate = nil
+            if manager.state == .poweredOn { manager.cancelPeripheralConnection(peripheral) }
+            failAll(on: id, with: .notConnected)
+        }
+        if manager.state == .poweredOn, manager.isScanning { manager.stopScan() }
+        for key in pending.keys {
+            while finish(key, with: .failure(.notConnected)) {}
+        }
+        peripherals = [:]
+        discovery = [:]
+        managerDelegate = nil
+        self.manager = nil
+    }
+
+    var holdsGlobalPermission: Bool {
+        CBManager.authorization == .allowedAlways
     }
 
     func startScan() {

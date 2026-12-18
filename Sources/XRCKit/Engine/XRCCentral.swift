@@ -7,6 +7,14 @@ package protocol XRCCentral: AnyObject {
     var onEvent: (@MainActor (XRCCentralEvent) -> Void)? { get set }
     /// Starts using Bluetooth (may show the permission prompt in CoreBluetooth mode).
     func activate()
+    /// Stops using Bluetooth until the next ``activate()``: releases the system's Bluetooth manager. Its
+    /// connections end without a disconnection event, its pending operations fail, and nothing it reports
+    /// later is delivered. Does nothing if not active.
+    func deactivate()
+    /// Whether the app holds the Bluetooth permission granted at the system prompt, which covers every
+    /// accessory, rather than only the access AccessorySetupKit grants to chosen accessories.
+    /// AccessorySetupKit doesn't show its picker while a Bluetooth manager with this permission is active.
+    var holdsGlobalPermission: Bool { get }
     func startScan()
     func stopScan()
     /// Requests a connection by identifier. Like Core Bluetooth, it doesn't time out: it completes when the

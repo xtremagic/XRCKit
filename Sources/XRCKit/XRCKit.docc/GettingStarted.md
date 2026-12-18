@@ -21,7 +21,8 @@ Bluetooth device), add:
 ```
 
 Once an app declares `NSAccessorySetupKitSupports`, Core Bluetooth only sees the accessories the user
-chose in the picker: this mode doesn't suit an app that also scans for other Bluetooth devices.
+chose in the picker: this mode doesn't suit an app that also scans for other Bluetooth devices. If your
+app used Core Bluetooth before, see <doc:ChoosingARemote#Adopt-the-accessory-picker-in-an-app-that-used-Core-Bluetooth>.
 
 **To show your own list of nearby remotes** (Core Bluetooth), add a usage description; the system shows it
 the first time XRCKit uses Bluetooth:

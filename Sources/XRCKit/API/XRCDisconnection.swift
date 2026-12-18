@@ -8,7 +8,8 @@ public struct XRCDisconnection: Hashable, Sendable {
     @nonexhaustive
     public enum Reason: Hashable, Sendable, CustomStringConvertible {
         /// The app ended it: ``XRCRemote/disconnect()``, ``XRCRemote/pause()``, ``XRCRemote/forget()``, another
-        /// selection, or the remote was removed from the system's accessories.
+        /// selection, the system picker (see ``XRCRemote/select()``), or the remote was removed from the
+        /// system's accessories.
         case requested
         /// The link was lost: the remote went out of range, was switched off, went to sleep, or restarted.
         /// XRCKit keeps trying to reconnect while started.

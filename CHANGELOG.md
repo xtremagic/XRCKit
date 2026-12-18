@@ -4,6 +4,30 @@ All notable changes to XRCKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+### Fixed
+
+- `select()` failed at once, without showing the system picker, in an app that holds the Bluetooth
+  permission granted at the system prompt, for example an app that used Core Bluetooth before adopting
+  AccessorySetupKit: AccessorySetupKit refuses its picker (`ASErrorDomain` code 550) while such an app has
+  an active Bluetooth manager, and XRCKit created one before showing the picker. XRCKit now creates no
+  Bluetooth manager before the picker, and if the app holds that permission, releases the one it uses
+  while the picker is open: a connected remote is disconnected meanwhile, and connected again if the user
+  closes the picker, unless the app called `disconnect()` or `pause()` meanwhile. A remote chosen while
+  the app is paused is connected at `resume()`. Nothing the released manager reports later is delivered,
+  and a new one is created only if the app still needs Bluetooth after the picker. Apps without that
+  permission keep their connection while the picker is open, as before. See Choosing a Remote.
+- `start()`, `resume()` or the automatic connection called while the picker is open now wait for it to
+  close before using Bluetooth.
+
+### Changed
+
+- With `isLoggingEnabled`, the system's error is logged when the picker can't be shown or fails (domain,
+  code and system description, never the remote's identifier). `select()` still throws
+  `XRCError.selectionFailed` in these cases. Code 550 has other causes than an active Bluetooth manager,
+  such as an app that isn't in the foreground: the log gives the system's reason.
+
 ## [0.3.0] — 2026-12-18
 
 Tested on the Mac and on the iOS Simulator with virtual remotes. On a real remote (firmware 2.1.2, one

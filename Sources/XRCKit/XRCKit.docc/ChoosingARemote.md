@@ -18,6 +18,29 @@ by itself: the user picks one, and XRCKit remembers that choice.
 The mode is resolved when you create the ``XRCRemote`` and is available as
 ``XRCRemote/selectionMode``. Calling a method of the other mode throws ``XRCError/wrongSelectionMode``.
 
+## Adopt the accessory picker in an app that used Core Bluetooth
+
+If your app used Core Bluetooth before, users have already granted it the Bluetooth permission at the
+system prompt. AccessorySetupKit doesn't show its picker while a Bluetooth manager holding that permission
+is active in the app: ``XRCRemote/select()`` would fail with ``XRCError/selectionFailed``. XRCKit therefore
+stops using Bluetooth while the picker is open:
+
+- A connected remote is disconnected while the picker is open. If the user closes the picker, XRCKit
+  connects to it again, unless the app called ``XRCRemote/disconnect()`` or ``XRCRemote/pause()``
+  meanwhile.
+- A remote chosen while the app is paused is connected at ``XRCRemote/resume()``.
+- Nothing changes for an app that never had this permission: its connection stays up while the picker is
+  open.
+
+The remote's screen may be cleared when it is disconnected (firmware 2.1.1 and later): show your content
+again after a cancelled picker if needed. Other ``XRCRemote`` instances of the app keep using Bluetooth:
+with this permission, show the picker while only one instance is in use.
+
+AccessorySetupKit refuses its picker for other reasons too, for example while the app isn't in the
+foreground: ``XRCError/selectionFailed`` doesn't tell them apart. With
+``XRCConfiguration/isLoggingEnabled``, the system's error (domain, code and description) is logged when
+the picker can't be shown or fails.
+
 ## Use your own list
 
 ``XRCRemote/nearbyRemotes()`` scans while you consume it and yields the remotes in range, strongest

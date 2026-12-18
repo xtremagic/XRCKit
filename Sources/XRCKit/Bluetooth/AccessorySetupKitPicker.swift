@@ -2,6 +2,7 @@
 internal import AccessorySetupKit
 internal import CoreBluetooth
 import Foundation
+import os
 import UIKit
 
 /// ``XRCPicker`` on AccessorySetupKit. The session is activated on first use.
@@ -15,6 +16,12 @@ final class AccessorySetupKitPicker: XRCPicker {
     private var whenActive: [CheckedContinuation<Void, Never>] = []
     private var picking: CheckedContinuation<Result<XRCRemoteIdentity, XRCError>, Never>?
     private var added: XRCRemoteIdentity?
+    /// `XRCConfiguration.isLoggingEnabled`: the system's errors are logged, never the remote's identifier.
+    private let log: Logger?
+
+    init(log: Logger? = nil) {
+        self.log = log
+    }
 
     func activate() {
         guard session == nil else { return }
@@ -43,10 +50,15 @@ final class AccessorySetupKitPicker: XRCPicker {
         let result = await withCheckedContinuation { continuation in
             picking = continuation
             // The queue of this completion handler isn't documented: hop to the main actor.
+            // The completion handler may run before showPicker returns: the picker refused to open.
             session.showPicker(for: [item]) { @Sendable [weak self] error in
                 guard let error else { return }
                 let mapped = Self.map(error)
-                Task { @MainActor in self?.finishPicking(.failure(mapped)) }
+                let summary = Self.describe(error)
+                Task { @MainActor in
+                    self?.log?.error("picker not shown: \(summary, privacy: .public)")
+                    self?.finishPicking(.failure(mapped))
+                }
             }
         }
         return try result.get()
@@ -78,8 +90,10 @@ final class AccessorySetupKitPicker: XRCPicker {
                 finishPicking(.failure(.selectionCancelled))
             }
         case .pickerSetupFailed:
+            log?.error("picker setup failed: \(event.error.map(Self.describe) ?? "no error", privacy: .public)")
             finishPicking(.failure(.selectionFailed))
         case .invalidated:
+            log?.error("accessory session invalidated: \(event.error.map(Self.describe) ?? "no error", privacy: .public)")
             isActive = false
             session = nil
             let waiting = whenActive
@@ -102,7 +116,27 @@ final class AccessorySetupKitPicker: XRCPicker {
         accessory.bluetoothIdentifier.map { XRCRemoteIdentity(id: $0, name: accessory.displayName) }
     }
 
-    private nonisolated static func map(_ error: Error) -> XRCError {
+    /// Domain, code and system description of an AccessorySetupKit error and of its underlying errors. These
+    /// come from the system and name no accessory. Code 550 (`pickerRestricted`) has several causes, such as
+    /// an app in the background or an active Bluetooth manager holding the global permission: the
+    /// description tells them apart.
+    nonisolated static func describe(_ error: Error) -> String {
+        var parts: [String] = []
+        var current: NSError? = error as NSError
+        while let error = current, parts.count < 4 {
+            var part = "\(error.domain) \(error.code)"
+            if error.domain == ASErrorDomain, error.code == ASError.Code.pickerRestricted.rawValue {
+                part += " (picker restricted)"
+            }
+            let detail = error.userInfo[NSDebugDescriptionErrorKey] as? String ?? error.localizedDescription
+            if !detail.isEmpty { part += ": \(detail)" }
+            parts.append(part)
+            current = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return parts.joined(separator: " <- ")
+    }
+
+    nonisolated static func map(_ error: Error) -> XRCError {
         let error = error as NSError
         guard error.domain == ASErrorDomain else { return .selectionFailed }
         switch ASError.Code(rawValue: error.code) {

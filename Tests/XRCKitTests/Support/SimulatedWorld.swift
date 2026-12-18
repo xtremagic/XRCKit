@@ -23,6 +23,7 @@ struct Harness {
         self.world = world
         self.central = world.makeCentral()
         self.picker = SimulatedPicker()
+        picker.restrict(to: central)
         self.store = store
         var configuration = XRCConfiguration()
         configuration.connectsAutomatically = connectsAutomatically

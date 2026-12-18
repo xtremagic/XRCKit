@@ -120,6 +120,7 @@ public final class XRCSimulator {
         central.advertisesPeriodically = true
         let picker = SimulatedPicker()
         picker.chooser = { [weak self] in self?.pickerResult() ?? .failure(.selectionCancelled) }
+        picker.restrict(to: central)
         let store = store(for: configuration.selectionKey)
         return XRCRemote(configuration: configuration, resolvedMode: mode,
                          backend: XRCBackend(central: central, picker: mode == .accessorySetupKit ? picker : nil,
@@ -347,6 +348,12 @@ package final class SimulatedCentral: XRCCentral {
     private let world: XRCSimulator
 
     package private(set) var activateCount = 0
+    package private(set) var deactivateCount = 0
+    /// Whether Bluetooth is in use: between `activate()` and `deactivate()`.
+    package private(set) var isActive = false
+    /// Like `CBManager.authorization == .allowedAlways`: the app holds the permission granted at the
+    /// system prompt (an app that used Core Bluetooth before AccessorySetupKit).
+    package var holdsGlobalPermission = false
     package private(set) var isScanning = false
     package private(set) var connectRequests: [UUID] = []
     package private(set) var pendingConnections: Set<UUID> = []
@@ -359,7 +366,8 @@ package final class SimulatedCentral: XRCCentral {
     package private(set) var maximumConnections = 0
     /// Advertisements are repeated every second while scanning (apps); engine tests send them by hand.
     var advertisesPeriodically = false
-    private var isActive = false
+    /// Incremented by `deactivate()`: what the released manager had queued is never delivered.
+    private var generation = 0
     private var scanTask: Task<Void, Never>?
     private var pendingResponses: [UUID: [PendingResponse]] = [:]
 
@@ -385,16 +393,40 @@ package final class SimulatedCentral: XRCCentral {
     }
 
     private func deliver(_ event: XRCCentralEvent) {
-        Task { @MainActor [weak self] in self?.onEvent?(event) }
+        let generation = generation
+        Task { @MainActor [weak self] in
+            guard let self, self.generation == generation else { return }
+            self.onEvent?(event)
+        }
     }
 
-    /// Delivers a raw event, as if Core Bluetooth had reported it (late, duplicated, foreign…).
-    package func inject(_ event: XRCCentralEvent) { deliver(event) }
+    /// Delivers a raw event, as if Core Bluetooth had reported it (late, duplicated, foreign…), even after
+    /// `deactivate()`.
+    package func inject(_ event: XRCCentralEvent) {
+        Task { @MainActor [weak self] in self?.onEvent?(event) }
+    }
 
     package func activate() {
         activateCount += 1
         isActive = true
         deliver(.availabilityChanged(world.availability))
+    }
+
+    /// Like releasing Core Bluetooth's manager: connections end without a disconnection event (the remotes
+    /// see their link end), pending operations fail, and nothing queued is delivered.
+    package func deactivate() {
+        guard isActive else { return }
+        deactivateCount += 1
+        isActive = false
+        generation += 1
+        stopScan()
+        for id in connected {
+            endOperations(on: id)
+            world.remote(id)?.connectionEnded(cancelledByApp: true)
+        }
+        connected = []
+        pendingConnections = []
+        notifying = [:]
     }
 
     package func startScan() {
@@ -639,6 +671,19 @@ package final class SimulatedPicker: XRCPicker {
     package var known: [XRCRemoteIdentity] = []
     package private(set) var activateCount = 0
     package private(set) var removed: [UUID] = []
+    /// Times `pick()` was called, and times the system refused to show the picker.
+    package private(set) var pickCount = 0
+    package private(set) var refusedCount = 0
+    /// Like AccessorySetupKit, which refuses to show its picker (ASErrorDomain 550) while a Bluetooth manager
+    /// holding the global permission is active: true refuses the picker. Wired to the central by the
+    /// simulator.
+    package var isRestricted: (@MainActor () -> Bool)?
+    /// The error a refused picker reports, through `pick()`.
+    package var refusal: XRCError = .selectionFailed
+    /// True: `pick()` waits for `close(with:)`, as a picker the user hasn't closed yet.
+    package var staysOpen = false
+    package var isOpen: Bool { open != nil }
+    private var open: CheckedContinuation<Result<XRCRemoteIdentity, XRCError>, Never>?
 
     package init() {}
 
@@ -650,7 +695,31 @@ package final class SimulatedPicker: XRCPicker {
 
     package func pick() async throws(XRCError) -> XRCRemoteIdentity {
         await Task.yield()
+        pickCount += 1
+        if isRestricted?() == true {
+            refusedCount += 1
+            throw refusal
+        }
+        if staysOpen {
+            let result = await withCheckedContinuation { open = $0 }
+            return try result.get()
+        }
         return try (chooser?() ?? nextResult).get()
+    }
+
+    /// Closes a picker kept open (`staysOpen`) with `result`, or what it would have returned.
+    package func close(with result: Result<XRCRemoteIdentity, XRCError>? = nil) {
+        guard let open else { return }
+        self.open = nil
+        open.resume(returning: result ?? chooser?() ?? nextResult)
+    }
+
+    /// Wires `isRestricted` to `central`, as the system would.
+    package func restrict(to central: SimulatedCentral) {
+        isRestricted = { [weak central] in
+            guard let central else { return false }
+            return central.isActive && central.holdsGlobalPermission
+        }
     }
 
     package func remove(_ id: UUID) async {

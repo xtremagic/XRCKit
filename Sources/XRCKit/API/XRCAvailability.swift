@@ -3,7 +3,8 @@
 /// This set mirrors the states of the system and is closed: it won't grow in a minor release.
 public enum XRCAvailability: Hashable, Sendable, CustomStringConvertible {
     /// XRCKit hasn't started using Bluetooth yet. Nothing is requested before ``XRCRemote/start()``,
-    /// ``XRCRemote/select()`` or ``XRCRemote/nearbyRemotes()``.
+    /// ``XRCRemote/select()`` or ``XRCRemote/nearbyRemotes()``. Also while the system picker is open, if
+    /// XRCKit stopped using Bluetooth for it (see ``XRCRemote/select()``).
     case notStarted
     /// This device doesn't support Bluetooth Low Energy.
     case unsupported

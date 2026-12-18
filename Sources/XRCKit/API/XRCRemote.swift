@@ -71,7 +71,18 @@ public final class XRCRemote {
     /// instance discarded at once (a SwiftUI view's initial value evaluated again) never uses Bluetooth.
     /// Any call that starts, stops or changes the connection replaces it.
     @ObservationIgnored private var automaticStart: Task<Void, Never>?
-    @ObservationIgnored private var isActivated = false
+    /// The picker's session was activated (AccessorySetupKit mode).
+    @ObservationIgnored private var isPickerActivated = false
+    /// The central is using Bluetooth: activated, and not released for the system picker since.
+    @ObservationIgnored private var isCentralActive = false
+    /// The system picker shown by ``select()``, while it is open.
+    @ObservationIgnored private var picking: PickerSession?
+
+    /// What happened while the system picker was open.
+    private struct PickerSession {
+        /// ``pause()`` was called, and not followed by ``resume()``.
+        var pausedMeanwhile = false
+    }
     /// Incremented whenever a connection ends or a new one begins; work from an older connection is dropped.
     @ObservationIgnored private(set) var epoch = 0
     @ObservationIgnored private(set) var link: Link?
@@ -180,7 +191,9 @@ public final class XRCRemote {
         self.init(
             configuration: configuration,
             resolvedMode: mode,
-            backend: XRCBackend(central: central, picker: Self.makePicker(for: mode), store: UserDefaultsSelectionStore(selectionKey: configuration.selectionKey)))
+            backend: XRCBackend(central: central,
+                                picker: Self.makePicker(for: mode, logging: configuration.isLoggingEnabled),
+                                store: UserDefaultsSelectionStore(selectionKey: configuration.selectionKey)))
     }
 
     package init(configuration: XRCConfiguration, resolvedMode: XRCSelectionMode, backend: XRCBackend) {
@@ -233,9 +246,10 @@ public final class XRCRemote {
         #endif
     }
 
-    private static func makePicker(for mode: XRCSelectionMode) -> (any XRCPicker)? {
+    private static func makePicker(for mode: XRCSelectionMode, logging: Bool) -> (any XRCPicker)? {
         #if os(iOS) && canImport(AccessorySetupKit)
-        mode == .accessorySetupKit ? AccessorySetupKitPicker() : nil
+        mode == .accessorySetupKit
+            ? AccessorySetupKitPicker(log: logging ? Logger(subsystem: "XRCKit", category: "picker") : nil) : nil
         #else
         nil
         #endif
@@ -288,6 +302,8 @@ public final class XRCRemote {
     /// that the remote can go to sleep or serve another app or iPhone: Core Bluetooth keeps the connection
     /// of a suspended app. Use ``disconnect()`` when the user asks. Does nothing if XRCKit isn't connecting.
     public func pause() {
+        // A remote chosen in the picker meanwhile waits for resume().
+        picking?.pausedMeanwhile = true
         let wasPlanned = cancelAutomaticStart()
         guard isStarted || wasPlanned else { return }
         isPaused = true
@@ -297,6 +313,7 @@ public final class XRCRemote {
 
     /// Connects again after ``pause()``. Does nothing otherwise: it never overrides ``disconnect()``.
     public func resume() {
+        picking?.pausedMeanwhile = false
         guard isPaused else { return }
         isPaused = false
         log?.info("resumed")
@@ -373,14 +390,43 @@ public final class XRCRemote {
     ///
     /// The previously selected remote, if any, is released. If the user closes the picker, the current
     /// selection is kept and ``XRCError/selectionCancelled`` is thrown.
+    ///
+    /// AccessorySetupKit doesn't show its picker while the app uses Bluetooth with the permission granted at
+    /// the system prompt, for example an app that used Core Bluetooth before adopting AccessorySetupKit.
+    /// XRCKit then stops using Bluetooth while the picker is open: a connected remote is disconnected, and
+    /// XRCKit connects again afterwards if the user closes the picker. A remote chosen while the app is
+    /// paused (``pause()``) is connected at ``resume()``.
     @discardableResult
     public func select() async throws(XRCError) -> XRCRemoteIdentity {
         guard selectionMode == .accessorySetupKit else { throw .wrongSelectionMode }
         guard let picker = backend.picker else { throw .bluetoothUnavailable(.unsupported) }
-        activateIfNeeded()
-        let identity = try await picker.pick()
-        adopt(identity)
-        return identity
+        guard picking == nil else { throw .busy }
+        activatePickerIfNeeded()
+        picking = PickerSession()
+        if isCentralActive, backend.central.holdsGlobalPermission { releaseCentralForPicker() }
+        log?.info("showing the system picker")
+        let result: Result<XRCRemoteIdentity, XRCError>
+        do throws(XRCError) {
+            result = .success(try await picker.pick())
+        } catch {
+            result = .failure(error)
+        }
+        let session = picking ?? PickerSession()
+        picking = nil
+        switch result {
+        case .success(let identity):
+            adopt(identity, connects: !session.pausedMeanwhile)
+            return identity
+        case .failure(let error):
+            log?.info("picker closed: \(error.description, privacy: .public)")
+            // Back to where the app is now: Bluetooth is used again only if it still wants the remembered
+            // remote (started, not paused or disconnected meanwhile, still selected).
+            if isStarted, selection != nil, !isCentralActive {
+                activateIfNeeded()
+                requestConnection()
+            }
+            throw error
+        }
     }
 
     /// Remotes advertising nearby, strongest signal first (``XRCSelectionMode/coreBluetooth`` mode).
@@ -758,24 +804,49 @@ public final class XRCRemote {
 
     // MARK: Connection management
 
+    /// Activates the picker's session and the central. While the system picker is open, the central is
+    /// left inactive: AccessorySetupKit may refuse to show its picker while it is active (see ``select()``),
+    /// and ``select()`` activates it once the picker closes, if the app still needs it.
     private func activateIfNeeded() {
-        guard !isActivated else { return }
-        isActivated = true
-        backend.picker?.activate()
+        activatePickerIfNeeded()
+        guard !isCentralActive, picking == nil else { return }
+        isCentralActive = true
         backend.central.activate()
     }
 
-    private func adopt(_ identity: XRCRemoteIdentity) {
+    private func activatePickerIfNeeded() {
+        guard !isPickerActivated else { return }
+        isPickerActivated = true
+        backend.picker?.activate()
+    }
+
+    /// Stops using Bluetooth while the system picker is open, without changing what the app asked for:
+    /// the selection, ``disconnect()``, ``pause()`` and the started state stay as they are.
+    private func releaseCentralForPicker() {
+        log?.info("Bluetooth released while the system picker is open")
+        cancelTimers()
+        endLink()
+        backend.central.deactivate()
+        isCentralActive = false
+        availability = .notStarted
+        if selection == nil {
+            connectionState = .noSelection
+        } else {
+            connectionState = isStarted ? .connecting : .idle
+        }
+    }
+
+    /// Adopts a remote the user chose. `connects` false (paused meanwhile): it is remembered, and connected at
+    /// ``resume()``.
+    private func adopt(_ identity: XRCRemoteIdentity, connects: Bool = true) {
         cancelAutomaticStart()
         let old = selection
-        if old?.id == identity.id, isStarted, link != nil { return }
+        if connects, old?.id == identity.id, isStarted, link != nil { return }
         // Record the intent before cancelling the previous remote: the cancellation reports a disconnection.
         selection = identity
         backend.store.selection = identity
         // A new selection is a request to connect.
         backend.store.isDisconnectedOnRequest = false
-        isPaused = false
-        isStarted = true
         if let old, old.id != identity.id {
             device = nil
             cancelTimers()
@@ -784,6 +855,13 @@ public final class XRCRemote {
         }
         consecutiveFailures = 0
         log?.info("remote selected")
+        guard connects else {
+            isPaused = true
+            if isStarted { stopConnecting() } else { connectionState = .idle }
+            return
+        }
+        isPaused = false
+        isStarted = true
         activateIfNeeded()
         requestConnection()
     }
@@ -864,6 +942,8 @@ public final class XRCRemote {
     // MARK: Bluetooth events
 
     private func handle(_ event: XRCCentralEvent) {
+        // A released central reports nothing more; a late event of its manager is dropped.
+        guard isCentralActive else { return }
         switch event {
         case .availabilityChanged(let value):
             availabilityChanged(value)
