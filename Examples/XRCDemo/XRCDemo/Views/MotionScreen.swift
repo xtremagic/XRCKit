@@ -23,19 +23,6 @@ struct MotionScreen: View {
                              latest: monitor.rotationRate, isOn: monitor.isGyroscopeOn,
                              footer: "Rotation speed around each axis, positive counterclockwise seen from the end of the axis. Lying screen up, a turn flat on the table shows on Z. Not integrated here: XRCKit's experimental XRCRotationTracker turns it into an angle relative to a reference, which drifts slowly; the remote has no compass.")
                 axesSection
-                #if DEBUG
-                Section {
-                    NavigationLink {
-                        RotationLabScreen(lab: model.rotationLab, calibration: model.calibration)
-                    } label: {
-                        Label("Rotation Lab", systemImage: "arrow.trianglehead.2.clockwise.rotate.90")
-                    }
-                } header: {
-                    Text("Experimental")
-                } footer: {
-                    Text("Debug builds only: the turn detector's every decision, the relative angle, the Motion Recorder and Guided Calibration, the tools used to tune XRCKit's turn settings.")
-                }
-                #endif
             }
             .navigationTitle("Motion")
             .logButton(model: model)

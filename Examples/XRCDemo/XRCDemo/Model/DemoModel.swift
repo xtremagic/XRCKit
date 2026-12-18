@@ -11,11 +11,6 @@ final class DemoModel {
     let log: EventLog
     /// The Motion tab's streams and charts.
     let motion: MotionMonitor
-    #if DEBUG
-    /// EXPERIMENTAL: the Rotation Lab and its Motion Recorder (Debug builds only).
-    let rotationLab: RotationLab
-    let calibration: CalibrationSession
-    #endif
     /// The Haptics tab's pattern editor.
     let hapticEditor = HapticEditor()
     /// The Screen tab's image and its settings.
@@ -100,12 +95,6 @@ final class DemoModel {
         self.connectsAutomatically = connectsAutomatically
         self.log = log
         self.motion = MotionMonitor(remote: remote, log: log)
-        #if DEBUG
-        // One set of recordings per mode: virtual readings never mix with a real remote's.
-        rotationLab = RotationLab(remote: remote, log: log, store: MotionRecordingStore(
-            url: URL.applicationSupportDirectory.appending(path: "MotionRecordings-\(mode.rawValue).json")))
-        calibration = CalibrationSession(remote: remote, log: log, kind: mode == .physical ? .physical : .virtual)
-        #endif
         observed = ObservedState(remote)
         if let selection = remote.selection {
             // With a remembered remote, XRCKit is already connecting unless the user disconnected it.
@@ -136,10 +125,6 @@ final class DemoModel {
         eventsTask = nil
         motion.isAccelerometerOn = false
         motion.isGyroscopeOn = false
-        #if DEBUG
-        rotationLab.isRunning = false
-        calibration.leave()
-        #endif
         remote.pause()
     }
 

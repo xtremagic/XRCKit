@@ -4,6 +4,16 @@ All notable changes to XRCKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
+## [Unreleased]
+
+No change to the package.
+
+### Example app
+
+- XRCDemo no longer contains its Debug-only rotation tools (Rotation Lab, Motion Recorder and Guided
+  Calibration), which served the calibration of turn recognition for 0.3.0. Its Motion tab keeps turn
+  recognition through the public `XRCMotion.turns(settings:)`, and every other tab is unchanged.
+
 ## [0.3.1] — 2026-12-18
 
 A bug fix release, compatible with 0.3.0: no change to the API. Update with

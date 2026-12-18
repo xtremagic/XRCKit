@@ -108,17 +108,6 @@ virtual remote proves nothing about a real one.
   on the table (yaw) is detected by the gyroscope, whose speed is shown; the remote has no compass, so the
   drawing never shows a heading. Recognize Turns lists the last quarter and half turns XRCKit reported
   (experimental), with the Sensitive, Standard or Strict preset.
-- **Rotation Lab (Debug builds only, experimental).** From the Motion tab: a dial that follows the
-  remote's orientation around the vertical continuously, relative to a reference set by Reset Orientation
-  (the gyroscope integrated, its offset learned at rest; an estimate that drifts, never a heading), and,
-  separately, clockwise and counterclockwise turns around the vertical recognized from the gyroscope (speed projected on the up
-  direction from the accelerometer), with their start, end, angle and size (quarter or half turn), one
-  event per gesture, shown on an animated dial. Its Motion Recorder records labelled gestures (raw readings,
-  reception times), charts and compares them, replays them through the detector's settings and exports
-  them as CSV. **Guided Calibration** runs a campaign of guided measurements (a dial with the target, sounds,
-  an automatic zero) and saves each one for offline analysis: XRCKit's turn presets come from it. These
-  tools use an instrumented twin of XRCKit's `XRCTurnDetector` (a test checks they agree) and are compiled
-  in Debug builds only.
 - **No background mode.** While XRCDemo is suspended (in the background, iPhone locked), it receives nothing.
   If the system holds the remote's notifications and delivers them when the app resumes, their reception
   time is the time of that delivery, not of the press. See XRCKit's *Events and timing*.
@@ -138,5 +127,4 @@ virtual remote proves nothing about a real one.
 | `XRCDemo/Views/VirtualRemotePanel.swift` | The Virtual Remote panel and the virtual remote's drawing |
 | `XRCDemo/Model/HapticEditor.swift` | The pattern editor's steps and timelines |
 | `XRCDemo/Model/ScreenImageEditor.swift`, `ScreenImageExamples.swift` | The Image part: picture, settings, preparation away from the main actor, built-in examples |
-| `XRCDemo/Model/Calibration*.swift`, `RotationLab.swift`, `RotationGestureDetector.swift`, `RelativeOrientationTracker.swift`, `MotionRecording.swift` | Debug only: Rotation Lab, the Motion Recorder and Guided Calibration |
-| `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text and image editors, the pattern editor, the motion switches, automatic connection, and the Debug rotation tools |
+| `XRCDemoTests/` | Tests of the event log, the tap mode setting, the screen text and image editors, the pattern editor, the motion switches and automatic connection |

@@ -79,9 +79,6 @@ final class DemoSession {
         self.connectsAutomatically = connectsAutomatically
         releasesRemoteInBackground = defaults.object(forKey: Self.releasesInBackgroundKey) as? Bool ?? true
         (model, simulator, virtualRemote) = Self.make(mode, connectsAutomatically: connectsAutomatically, log: log)
-        #if DEBUG
-        if let virtualRemote { CalibrationSynthetic.actOutTurns(model.calibration, with: virtualRemote) }
-        #endif
     }
 
     func switchMode(to newMode: RemoteMode) {
@@ -97,9 +94,6 @@ final class DemoSession {
         log.append(.app, "Switched to \(newMode.title)",
                    details: [newMode == .virtual ? "Simulated by XRCKitTesting: no Bluetooth" : "Bluetooth"])
         (model, simulator, virtualRemote) = Self.make(newMode, connectsAutomatically: connectsAutomatically, log: log)
-        #if DEBUG
-        if let virtualRemote { CalibrationSynthetic.actOutTurns(model.calibration, with: virtualRemote) }
-        #endif
     }
 
     /// The scene's phase changed.
