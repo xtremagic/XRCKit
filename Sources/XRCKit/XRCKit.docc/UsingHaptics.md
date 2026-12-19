@@ -130,8 +130,14 @@ ended; both are observable. ``XRCHapticPlayback/end`` says how XRCKit knows it e
   the iPhone's side: it never proves that the motor stopped.
 - ``XRCHapticPlayback/End/connectionEnded``: the connection ended first.
 
-On firmware 2.1.x the remote adds a weak 20 ms pulse after vibration steps
-(``XRCHapticCapabilities/finalPulse``): ``XRCHaptics/expectedDuration(of:)`` counts it.
+On firmware 2.1.x the remote adds a weak 20 ms pulse once, after the last vibration step
+(``XRCHapticCapabilities/finalPulse``), never after library effects: ``XRCHaptics/expectedDuration(of:)``
+counts it.
+
+``XRCHapticPlayback/startedAt`` is when the remote's answer to the play command reached the device, and
+``XRCHapticPlayback/endedAt`` when its end report did. Their difference is a timing taken on the device: it
+includes Bluetooth delays and can differ from the expected duration by a few tens of milliseconds, in either
+direction. It isn't a measurement of the motor.
 
 ### 6. Errors
 

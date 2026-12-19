@@ -255,6 +255,26 @@ struct HapticsTests {
         #expect(h.remote.haptics.lastPlayback?.end == .estimated)
     }
 
+    @Test("A playback's times are the iPhone's: from the write's answer to the end report, not the motor's")
+    func playbackTimesOnTheIPhone() async throws {
+        let world = SimulatedWorld()
+        let a = world.add("XRC-0001", firmware: .legacy212)
+        a.playbackEnd = .afterDuration
+        let h = Harness(world: world)
+        try await h.select(a)
+        // The remote starts as it receives the write; its answer reaches the iPhone 31 ms later, the end
+        // report at once.
+        a.faults.writeResponseDelay = ms(31)
+        let vibration = try XRCVibration(strength: .strong, duration: ms(640))
+        let playback = try await h.run { try await h.remote.haptics.play(XRCHapticPattern(vibration)) }
+        #expect(playback.expectedDuration == .nominal(ms(660)))
+        let finished = try #require(try await h.run { try await h.remote.haptics.waitUntilFinished() })
+        #expect(finished.end == .reported)
+        let onRemote = try #require(a.playbacks.last)
+        #expect(try #require(onRemote.endedAt) - onRemote.startedAt == ms(660))
+        #expect(try #require(finished.endedAt) - finished.startedAt == ms(629))
+    }
+
     // MARK: Concurrency
 
     @Test("One playback at a time: anything else is refused, nothing is queued")

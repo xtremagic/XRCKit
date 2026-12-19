@@ -11,8 +11,12 @@ import Foundation
 extension XRCRemote {
     /// Opens raw access to the connected remote, for maintenance.
     ///
-    /// Opening never waits for the remote's other work: operations in progress stop at their next step
-    /// (see ``XRCMaintenanceSession`` for what is allowed during a session). The session ends with
+    /// Opening doesn't wait for the remote's other work: operations in progress stop at their next step
+    /// (see ``XRCMaintenanceSession`` for what is allowed during a session). One exception: a haptic write
+    /// already sent through this `XRCRemote` (a vibration, a pattern, a pulse of `identify()`) can't be withdrawn, so opening waits for
+    /// the remote's answer, at most Core Bluetooth's operation timeout (10 seconds). Public commands are
+    /// refused from the start of that wait, and a playback the remote accepted is in `haptics.current` when
+    /// the session is returned: check `haptics.isPlaying` then, not only before opening. The session ends with
     /// ``XRCMaintenanceSession/end()``, when it is released, or when the connection ends; it never survives
     /// a reconnection.
     /// - Throws: ``XRCError/noSelection``, ``XRCError/notConnected``, ``XRCError/cancelled`` if the calling
@@ -30,6 +34,16 @@ extension XRCRemote {
         if isInMaintenance { throw .busy }
         let session = XRCMaintenanceSession(remote: self, epoch: link.epoch, peripheral: link.id)
         maintenance = session
+        if haptics.isSending {
+            // Open already: nothing new is sent meanwhile, and a pattern's next write is refused.
+            await haptics.waitUntilSent()
+            if Task.isCancelled {
+                session.end()
+                throw .cancelled
+            }
+            // The connection ended meanwhile.
+            guard session.isOpen else { throw .notConnected }
+        }
         return session
     }
 }
@@ -46,7 +60,11 @@ extension XRCRemote {
 ///
 /// **While a session is open:**
 /// - Delivered as usual: events (button, magnet, taps and double taps, with their arbitration), motion
-///   streams, the end of a haptic playback already started, connection state and device information.
+///   streams already running, the end of a haptic playback already started, connection state and device
+///   information.
+/// - Waiting until the session ends: a motion stream started during it (its sensor's state is
+///   ``XRCSensorState/waiting``): nothing new is turned on under the session. A sensor whose notifications
+///   the session itself turned on is shared at once.
 /// - Refused with ``XRCError/busy``: vibrations and haptic patterns, `identify()`, screen texts, images and
 ///   clearing, including requests that were waiting for their turn; another session.
 /// - Stopped at their next step with ``XRCError/busy``: an image transfer (the remote's buffer is then known
@@ -99,6 +117,28 @@ public final class XRCMaintenanceSession {
 
     private struct WeakSession {
         weak var session: XRCMaintenanceSession?
+    }
+
+    /// The motion of other `XRCRemote` objects of the process whose streams wait for the end of the session
+    /// open on a remote, by remote, held weakly: the session's own `XRCRemote` is told directly.
+    private static var waitingMotions: [UUID: [WeakMotion]] = [:]
+
+    private struct WeakMotion {
+        weak var motion: XRCMotion?
+    }
+
+    /// `motion`, of an `XRCRemote` connected to `peripheral` that doesn't own its session, has a stream
+    /// waiting for that session to end: it is reconciled once the session has ended and turned off its
+    /// notifications.
+    static func reconcileAtEnd(of peripheral: UUID, _ motion: XRCMotion) {
+        var waiting = waitingMotions[peripheral, default: []].filter { $0.motion != nil }
+        if !waiting.contains(where: { $0.motion === motion }) { waiting.append(WeakMotion(motion: motion)) }
+        waitingMotions[peripheral] = waiting
+    }
+
+    /// Motions still registered for `peripheral` (resource tests).
+    static func waitingMotionCount(on peripheral: UUID) -> Int {
+        waitingMotions[peripheral]?.filter { $0.motion != nil }.count ?? 0
     }
 
     /// Whether the one-session-per-remote registry still has an entry for `peripheral` (resource tests;
@@ -233,6 +273,21 @@ public final class XRCMaintenanceSession {
         let all = streams.values.flatMap(\.values)
         streams = [:]
         for continuation in all { continuation.finish() }
+        // Motion streams started during the session waited for its end (after `end()` set up its teardown,
+        // which they await before subscribing).
+        if let remote, let link = remote.link, link.epoch == epoch, link.isReady {
+            remote.motion.maintenanceEnded()
+        }
+        // Streams of other `XRCRemote` objects connected to the same remote waited too. They are reconciled
+        // after this session's teardown (set up by `end()`), which may turn off a sensor they share at the
+        // remote; each checks its own connection, and waits again if another session opened meanwhile.
+        if let waiting = Self.waitingMotions.removeValue(forKey: peripheral), !waiting.isEmpty {
+            let teardown = remote?.maintenanceTeardown
+            Task { @MainActor in
+                await teardown?.value
+                for entry in waiting { entry.motion?.maintenanceEnded() }
+            }
+        }
     }
 
     private func current(requiring characteristic: UUID? = nil) throws(XRCError) -> (XRCRemote, UUID, Set<UUID>) {

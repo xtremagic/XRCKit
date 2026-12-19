@@ -48,8 +48,11 @@ public final class XRCHaptics {
     @ObservationIgnored private var staleReportsExpiry: ContinuousClock.Instant?
     @ObservationIgnored private var finishWaiters: [UUID: CheckedContinuation<Result<XRCHapticPlayback?, XRCError>, Never>] = [:]
     @ObservationIgnored private var idleWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    /// Calls waiting for a playback (resource tests).
-    var waiterCount: Int { finishWaiters.count + idleWaiters.count }
+    /// Haptic writes sent to the remote and not answered yet (``play(_:)``, ``XRCRemote/identify()``).
+    @ObservationIgnored private var writesInFlight = 0
+    @ObservationIgnored private var sentWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    /// Calls waiting for a playback or for a write (resource tests).
+    var waiterCount: Int { finishWaiters.count + idleWaiters.count + sentWaiters.count }
 
     /// Added to the expected duration to give the time limit for an end report. Not a measured value.
     @ObservationIgnored package var endMargin: Duration = .seconds(1)
@@ -136,7 +139,7 @@ public final class XRCHaptics {
             }
             // Only a report that arrives during the write that starts the playback can be its own.
             if index == writes.count - 1 { earlyReports = 0 }
-            try await remote.backend.central.write(write.data, to: write.attribute, on: link.id)
+            try await send(write.data, to: write.attribute, on: link.id)
         }
         guard remote.epoch == link.epoch else { throw .notConnected }
         let version: XRCHapticPlayback.Version
@@ -185,6 +188,43 @@ public final class XRCHaptics {
     func reserveForIdentification() throws(XRCError) -> UUID {
         guard !isBusy else { throw .busy }
         return reserve()
+    }
+
+    /// A haptic write is sent and not answered yet.
+    var isSending: Bool { writesInFlight > 0 }
+
+    /// Writes a haptic command, counted while it waits for the remote's answer: a maintenance session that
+    /// opens meanwhile waits for it (``waitUntilSent()``), since a write already sent can't be withdrawn.
+    func send(_ data: Data, to attribute: UUID, on id: UUID) async throws(XRCError) {
+        guard let remote else { throw .notConnected }
+        writesInFlight += 1
+        defer {
+            writesInFlight -= 1
+            if writesInFlight == 0 {
+                let waiters = sentWaiters
+                sentWaiters = [:]
+                for waiter in waiters.values { waiter.resume() }
+            }
+        }
+        try await remote.backend.central.write(data, to: attribute, on: id)
+    }
+
+    /// Returns when no haptic write is waiting for its answer, or when the task is cancelled. Bounded: every
+    /// write completes, fails or times out within Core Bluetooth's operation timeout.
+    func waitUntilSent() async {
+        guard isSending else { return }
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || !isSending {
+                    continuation.resume()
+                } else {
+                    sentWaiters[id] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.sentWaiters.removeValue(forKey: id)?.resume() }
+        }
     }
 
     /// The command of `token` was sent, completely or not.
@@ -484,13 +524,16 @@ public struct XRCHapticPlayback: Hashable, Sendable, Identifiable {
     public let version: Version
     /// How long the remote should play it, final pulse included.
     public let expectedDuration: XRCHapticDuration
-    /// When the remote accepted it, on the clock of ``XRCEvent/receivedAt``.
+    /// When the remote accepted it, on the clock of ``XRCEvent/receivedAt``: when its answer reached the
+    /// iPhone, shortly after the remote started playing.
     public let startedAt: ContinuousClock.Instant
     /// When XRCKit stops waiting for the end report: the expected duration, an allowance for each effect of
     /// unknown length, and a margin. An iPhone-side limit, never a guarantee about the motor.
     public internal(set) var deadline: ContinuousClock.Instant
     /// How it ended; `nil` while in progress.
     public internal(set) var end: End?
-    /// When it ended, as XRCKit saw it.
+    /// When it ended, as XRCKit saw it: when the end report reached the iPhone, or the estimated end or time
+    /// limit. `endedAt - startedAt` is timed on the iPhone between Bluetooth messages, not on the motor: it can
+    /// differ from ``expectedDuration`` by a few tens of milliseconds.
     public internal(set) var endedAt: ContinuousClock.Instant?
 }

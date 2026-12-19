@@ -362,6 +362,133 @@ struct MotionTests {
         again.cancel()
     }
 
+    @Test("A stream running before a maintenance session keeps its notifications during it")
+    func runningDuringMaintenance() async throws {
+        let (h, a) = try await connected()
+        let samples = StreamRecorder(h.remote.motion.accelerations())
+        await h.settle()
+        let session = try await h.remote.beginMaintenanceSession()
+        await h.settle()
+        #expect(h.remote.motion.accelerometerState == .on)
+        #expect(disables(h, GATT.accelerometer) == 0)
+        a.rest(.faceUp)
+        await h.settle()
+        #expect(samples.received.count == 1)
+        session.end()
+        samples.cancel()
+    }
+
+    @Test("A stream started during a maintenance session waits: nothing is turned on under the session")
+    func waitsDuringMaintenance() async throws {
+        let (h, a) = try await connected()
+        let session = try await h.remote.beginMaintenanceSession()
+        let samples = StreamRecorder(h.remote.motion.accelerations())
+        let turns = StreamRecorder(h.remote.motion.turns())
+        await h.settle()
+        #expect(enables(h, GATT.accelerometer) == 0)
+        #expect(enables(h, GATT.gyroscope) == 0)
+        #expect(!h.central.isNotifying(GATT.accelerometer, on: a.id))
+        #expect(h.remote.motion.accelerometerState == .waiting)
+        #expect(h.remote.motion.gyroscopeState == .waiting)
+        a.rest(.faceUp)
+        await h.settle()
+        #expect(samples.received.isEmpty)
+        #expect(h.remote.motion.acceleration == nil)
+        // A stream that ends during the session leaves nothing to turn on.
+        turns.cancel()
+        await h.settle()
+        #expect(h.remote.motion.gyroscopeState == .off)
+        session.end()
+        await h.settle()
+        #expect(enables(h, GATT.gyroscope) == 0)
+        samples.cancel()
+    }
+
+    @Test("A stream asked for just before a session opens doesn't turn its sensor on under it")
+    func startRacingASessionWaits() async throws {
+        let (h, a) = try await connected()
+        // Same main-actor turn: the stream's request is decided before the session opens.
+        let samples = StreamRecorder(h.remote.motion.accelerations())
+        let session = try await h.remote.beginMaintenanceSession()
+        await h.settle()
+        #expect(enables(h, GATT.accelerometer) == 0)
+        #expect(!h.central.isNotifying(GATT.accelerometer, on: a.id))
+        #expect(h.remote.motion.accelerometerState == .waiting)
+        session.end()
+        await h.settle()
+        #expect(enables(h, GATT.accelerometer) == 1)
+        #expect(h.remote.motion.accelerometerState == .on)
+        samples.cancel()
+    }
+
+    @Test("A stream that waited turns its sensor on when the session ends",
+          arguments: [false, true])
+    func startsAfterMaintenance(released: Bool) async throws {
+        let (h, a) = try await connected()
+        var session: XRCMaintenanceSession? = try await h.remote.beginMaintenanceSession()
+        let samples = StreamRecorder(h.remote.motion.accelerations())
+        let rates = StreamRecorder(h.remote.motion.rotationRates())
+        await h.settle()
+        #expect(session?.isOpen == true)
+        #expect(h.remote.motion.accelerometerState == .waiting)
+        if released { session = nil } else { session?.end() }
+        await h.settle()
+        #expect(!h.remote.isInMaintenance)
+        #expect(enables(h, GATT.accelerometer) == 1)
+        #expect(enables(h, GATT.gyroscope) == 1)
+        #expect(h.central.isNotifying(GATT.accelerometer, on: a.id))
+        #expect(h.remote.motion.accelerometerState == .on)
+        #expect(h.remote.motion.gyroscopeState == .on)
+        a.rest(.faceUp)
+        await h.settle()
+        #expect(samples.received.count == 1)
+        samples.cancel()
+        rates.cancel()
+    }
+
+    @Test("A stream that waited for a session lost with the connection starts at the reconnection")
+    func startsAfterReconnectionDuringMaintenance() async throws {
+        let (h, a) = try await connected()
+        let session = try await h.remote.beginMaintenanceSession()
+        let samples = StreamRecorder(h.remote.motion.accelerations())
+        await h.settle()
+        #expect(h.remote.motion.accelerometerState == .waiting)
+        a.leaveRange()
+        await h.settle()
+        #expect(!session.isOpen)
+        #expect(h.remote.motion.accelerometerState == .waiting)
+        #expect(enables(h, GATT.accelerometer) == 0)
+        a.returnToRange()
+        await h.settle()
+        #expect(h.remote.connectionState == .connected)
+        #expect(h.remote.motion.accelerometerState == .on)
+        #expect(enables(h, GATT.accelerometer) == 1)
+        a.rest(.faceUp)
+        await h.settle()
+        #expect(samples.received.count == 1)
+        samples.cancel()
+    }
+
+    @Test("A stream started during a session that turned its sensor on shares it at once, and keeps it after")
+    func sharesMaintenanceNotifications() async throws {
+        let (h, a) = try await connected()
+        let session = try await h.remote.beginMaintenanceSession()
+        _ = try await session.notifications(from: GATT.accelerometer)
+        let samples = StreamRecorder(h.remote.motion.accelerations())
+        await h.settle()
+        #expect(h.remote.motion.accelerometerState == .on)
+        #expect(enables(h, GATT.accelerometer) == 1)
+        a.rest(.faceUp)
+        await h.settle()
+        #expect(samples.received.count == 1)
+        session.end()
+        await h.settle()
+        #expect(disables(h, GATT.accelerometer) == 0)
+        #expect(h.central.isNotifying(GATT.accelerometer, on: a.id))
+        #expect(h.remote.motion.accelerometerState == .on)
+        samples.cancel()
+    }
+
     @Test("Changing the orientation settings doesn't report the same orientation again")
     func settingsChange() async throws {
         let (h, a) = try await connected()

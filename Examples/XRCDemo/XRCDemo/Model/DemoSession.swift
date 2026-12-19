@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XRCKit
 import XRCKitTesting
+import XRCKitUI
 
 /// Which remote XRCDemo works with.
 enum RemoteMode: String, CaseIterable, Identifiable, Sendable {
@@ -34,18 +35,16 @@ enum RemoteMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The app's state across modes: the chosen mode, remembered between launches, and the ``DemoModel`` of
-/// that mode. Switching mode closes the current model and creates a new one: a physical ``XRCRemote`` is
+/// The app's state across modes: the chosen mode, remembered between launches, and the dashboard's model
+/// (`XRCDashboardModel`) of that mode. Switching mode closes the current model and creates a new one: a physical ``XRCRemote`` is
 /// never created in virtual mode, so the virtual remote needs no Bluetooth permission.
 @MainActor
 @Observable
 final class DemoSession {
     static let modeKey = "XRCDemo.remoteMode"
-    static let autoConnectKey = "XRCDemo.connectsAutomatically"
-    static let releasesInBackgroundKey = "XRCDemo.releasesRemoteInBackground"
 
     private(set) var mode: RemoteMode
-    private(set) var model: DemoModel
+    private(set) var model: XRCDashboardModel
     /// Virtual mode: the simulated environment and its remote.
     private(set) var simulator: XRCSimulator?
     private(set) var virtualRemote: XRCVirtualRemote?
@@ -56,29 +55,18 @@ final class DemoSession {
     var virtualRoll: Double = 0
     /// Changes with each mode switch: the screens start again from the new model.
     private(set) var generation = 0
-    let log: EventLog
-
-    /// The Auto Connect setting: `XRCConfiguration.connectsAutomatically` of the remotes created from now on
-    /// (at the next launch, or when switching modes).
-    var connectsAutomatically: Bool {
-        didSet { defaults.set(connectsAutomatically, forKey: Self.autoConnectKey) }
-    }
-    /// Lets go of the remote (`pause()`) while XRCDemo is in the background.
-    var releasesRemoteInBackground: Bool {
-        didSet { defaults.set(releasesRemoteInBackground, forKey: Self.releasesInBackgroundKey) }
-    }
+    /// Auto Connect (`XRCConfiguration.connectsAutomatically` of the remotes created from now on, at the
+    /// next launch or when switching modes) and Release in Background, shown in the Remote tab.
+    let settings: XRCDashboardSettings
 
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(mode: RemoteMode? = nil, defaults: UserDefaults = .standard, log: EventLog = EventLog()) {
+    init(mode: RemoteMode? = nil, defaults: UserDefaults = .standard) {
         let mode = mode ?? defaults.string(forKey: Self.modeKey).flatMap(RemoteMode.init(rawValue:)) ?? .physical
         self.mode = mode
         self.defaults = defaults
-        self.log = log
-        let connectsAutomatically = defaults.object(forKey: Self.autoConnectKey) as? Bool ?? true
-        self.connectsAutomatically = connectsAutomatically
-        releasesRemoteInBackground = defaults.object(forKey: Self.releasesInBackgroundKey) as? Bool ?? true
-        (model, simulator, virtualRemote) = Self.make(mode, connectsAutomatically: connectsAutomatically, log: log)
+        settings = XRCDashboardSettings(defaults: defaults, keyPrefix: "XRCDemo", note: "Neither applies to the virtual remote.")
+        (model, simulator, virtualRemote) = Self.make(mode, settings: settings, continuing: nil)
     }
 
     func switchMode(to newMode: RemoteMode) {
@@ -91,36 +79,20 @@ final class DemoSession {
         virtualPitch = 0
         virtualRoll = 0
         generation += 1
-        log.append(.app, "Switched to \(newMode.title)",
-                   details: [newMode == .virtual ? "Simulated by XRCKitTesting: no Bluetooth" : "Bluetooth"])
-        (model, simulator, virtualRemote) = Self.make(newMode, connectsAutomatically: connectsAutomatically, log: log)
+        model.addLogEntry("Switched to \(newMode.title)",
+                          details: [newMode == .virtual ? "Simulated by XRCKitTesting: no Bluetooth" : "Bluetooth"])
+        // The new model continues the same log.
+        (model, simulator, virtualRemote) = Self.make(newMode, settings: settings, continuing: model)
     }
 
-    /// The scene's phase changed.
-    func sceneChanged(to phase: ScenePhaseKind) {
-        switch phase {
-        case .active:
-            model.sceneBecame("active")
-            model.becameActive()
-        case .inactive:
-            model.sceneBecame("inactive")
-        case .background:
-            model.sceneBecame("in background")
-            // The virtual remote stays as it is: its simulated world pauses with the app anyway.
-            model.enteredBackground(releasesRemote: releasesRemoteInBackground && mode == .physical)
-        }
-    }
-
-    enum ScenePhaseKind { case active, inactive, background }
-
-    private static func make(_ mode: RemoteMode, connectsAutomatically: Bool,
-                             log: EventLog) -> (DemoModel, XRCSimulator?, XRCVirtualRemote?) {
+    private static func make(_ mode: RemoteMode, settings: XRCDashboardSettings,
+                             continuing previous: XRCDashboardModel?) -> (XRCDashboardModel, XRCSimulator?, XRCVirtualRemote?) {
         var configuration = XRCConfiguration()
-        configuration.connectsAutomatically = connectsAutomatically
+        configuration.connectsAutomatically = settings.connectsAutomatically
         switch mode {
         case .physical:
-            return (DemoModel(remote: XRCRemote(configuration: configuration), mode: .physical,
-                              connectsAutomatically: connectsAutomatically, log: log), nil, nil)
+            return (XRCDashboardModel(remote: XRCRemote(configuration: configuration), settings: settings,
+                                      continuing: previous), nil, nil)
         case .virtual:
             let simulator = XRCSimulator(timing: .realTime)
             let virtual = simulator.addRemote(name: "XRC Virtual", firmware: .v2_1_2)
@@ -129,7 +101,7 @@ final class DemoSession {
             // Its own key and its own simulated Bluetooth: the virtual remote never affects the physical one.
             configuration.selectionKey = "virtual"
             let remote = simulator.makeRemote(configuration: configuration)
-            return (DemoModel(remote: remote, mode: .virtual, connectsAutomatically: connectsAutomatically, log: log),
+            return (XRCDashboardModel(remote: remote, settings: settings, continuing: previous),
                     simulator, virtual)
         }
     }

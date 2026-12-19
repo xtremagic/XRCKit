@@ -17,6 +17,8 @@ public final class XRCRemote {
 
     /// The selection mode in use, resolved when the remote was created. Never ``XRCSelectionMode/automatic``.
     public let selectionMode: XRCSelectionMode
+    /// `XRCConfiguration.connectsAutomatically` as this remote was created with.
+    let configuredToConnectAutomatically: Bool
     /// Whether Bluetooth can be used.
     public private(set) var availability: XRCAvailability = .notStarted
     /// The state of the connection to ``selection``.
@@ -147,6 +149,9 @@ public final class XRCRemote {
     @ObservationIgnored private var screenPumpToken: UUID?
     @ObservationIgnored private var screenNextWrite: ContinuousClock.Instant?
 
+    /// The clock of this remote's engine (virtual with XRCKitTesting). For XRCKitUI.
+    package var eventClock: any EventClock { backend.clock }
+
     /// The image being sent, and whether its caller cancelled it.
     @ObservationIgnored private var screenInFlight: (id: UUID, isCancelled: Bool)?
     /// The remotes whose image reception buffer is known to be empty: the last image this instance sent
@@ -199,6 +204,7 @@ public final class XRCRemote {
     package init(configuration: XRCConfiguration, resolvedMode: XRCSelectionMode, backend: XRCBackend) {
         precondition(resolvedMode != .automatic, "the selection mode must be resolved")
         self.selectionMode = resolvedMode
+        self.configuredToConnectAutomatically = configuration.connectsAutomatically
         self.backend = backend
         self.hub = EventHub(clock: backend.clock)
         self.log = configuration.isLoggingEnabled ? Logger(subsystem: "XRCKit", category: "remote") : nil
@@ -541,11 +547,12 @@ public final class XRCRemote {
             if index > 0 {
                 do { try await backend.clock.sleep(for: identifyPulseInterval) } catch { throw .cancelled }
                 guard epoch == current.epoch else { throw .notConnected }
-                if isInMaintenance { throw .busy }
             }
+            // Before every pulse, the first included: a session may have opened during the name's write.
+            if isInMaintenance { throw .busy }
             // Like play(_:): a cancelled task sends nothing more.
             if Task.isCancelled { throw .cancelled }
-            try await central.write(pulse, to: GATT.freeHaptic, on: current.id)
+            try await haptics.send(pulse, to: GATT.freeHaptic, on: current.id)
             guard epoch == current.epoch else { throw .notConnected }
             haptics.identificationPulseAccepted(pulse: pulseDuration, expected: expected, epoch: current.epoch)
         }

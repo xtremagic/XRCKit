@@ -109,10 +109,19 @@ struct VirtualRemotePanel: View {
                 let rest = XRCMotionScenario.steady(reading(pitch: pitch, roll: roll))
                 virtual.startMotion(.shake(for: .milliseconds(1200), seed: .random(in: 1...UInt64.max)).then(rest))
             }
+            LabeledContent("Quarter Turn") {
+                HStack {
+                    Button("Counterclockwise", systemImage: "arrow.counterclockwise") { quarterTurn(clockwise: false) }
+                    Button("Clockwise", systemImage: "arrow.clockwise") { quarterTurn(clockwise: true) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.bordered)
+            }
+            .disabled(pitch != 0 || roll != 0)
         } header: {
             Text("Orientation")
         } footer: {
-            Text("Readings in the remote's axes, about 20 per second, with a little noise, sent only while the app asks for them. None while firmware 2.1.2 vibrates.")
+            Text("Readings in the remote's axes, about 20 per second, with a little noise, sent only while the app asks for them. None while firmware 2.1.2 vibrates. Quarter turns are made face up, seen from above.")
         }
     }
 
@@ -137,6 +146,14 @@ struct VirtualRemotePanel: View {
         self.pitch = pitch
         self.roll = roll
         rest()
+    }
+
+    /// A quarter turn flat, face up, in half a second, then rest. The gyroscope reads counterclockwise as positive.
+    private func quarterTurn(clockwise: Bool) {
+        let turn = XRCMotionScenario.rotation(around: XRCMotionVector(x: 0, y: 0, z: 1),
+                                              degreesPerSecond: clockwise ? -180 : 180, for: .milliseconds(500))
+        let rest = XRCMotionScenario.steady(reading(pitch: 0, roll: 0))
+        virtual.startMotion(turn.then(rest).noise(acceleration: 0.004, rotationRate: 0.3))
     }
 
     private func rest() {
@@ -453,6 +470,22 @@ extension XRCVirtualScreen.Content {
         case .blank: "Blank"
         case .text: "Text: \(readableText ?? "")"
         case .image(let image): image.isBlank ? "Blank image" : "Image, \(image.litPixelCount) pixels lit"
+        }
+    }
+}
+
+/// A label and its value, as in XRCKitUI's screens. Inside a List, LabeledContent stacks them at large text
+/// sizes.
+private struct ValueRow: View {
+    let title: String
+    let value: String
+    var valueStyle: HierarchicalShapeStyle = .secondary
+
+    var body: some View {
+        LabeledContent {
+            Text(value).foregroundStyle(valueStyle)
+        } label: {
+            Text(title).foregroundStyle(.primary)
         }
     }
 }

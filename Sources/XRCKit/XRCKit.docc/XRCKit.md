@@ -23,7 +23,8 @@ XRCKit works with remotes running firmware 2.1.x and with the 2.2 protocol. ``XR
 what the connected remote offers; a feature it lacks is refused with ``XRCError/unsupported(_:)``.
 
 To develop, test, preview or demo your app without a remote, use the XRCKitTesting product: its virtual
-remotes run XRCKit's real engine, without Bluetooth.
+remotes run XRCKit's real engine, without Bluetooth. For a ready-made SwiftUI interface to a remote, the
+example app's dashboard, use the optional XRCKitUI product (iOS); XRCKit doesn't depend on it.
 
 ## Topics
 

@@ -113,6 +113,37 @@ struct HapticValueTests {
         #expect(XRCHapticPattern(.long).duration == .nominal(ms(600)))
     }
 
+    @Test("A vibration is written exactly as requested; only the end pulse is added to its expected duration",
+          arguments: [(100, [0xC4]), (200, [0xC9]), (320, [0xCF]), (500, [0xD8]), (640, [0xDF]), (1000, [0xF1]),
+                      (2000, [0xFF, 0xE3])] as [(Int, [UInt8])])
+    @MainActor
+    func vibrationTiming(requested: Int, bytes: [UInt8]) throws {
+        let vibration = try XRCVibration(strength: .strong, duration: ms(requested))
+        let rendering = XRCHapticPattern.Rendering.vibration([.vibrate(.strong, for: vibration.duration)])
+        let writes = try XRCHaptics.writes(for: rendering, allowsSilentSteps: false)
+        #expect(writes.map(\.data) == [Data(bytes)])
+        // What the firmware decodes: (bits 5–0) × 20 + 20 ms per byte.
+        #expect(FreeHapticCodec.decode(Data(bytes)).reduce(0) { $0 + $1.milliseconds } == requested)
+        #expect(XRCHaptics.expectedDuration(of: rendering, finalPulse: ms(20)) == .nominal(ms(requested + 20)))
+        #expect(XRCHaptics.expectedDuration(of: rendering, finalPulse: nil) == .nominal(ms(requested)))
+    }
+
+    @Test("Vibration durations: multiples of 20 ms from 20 ms to 2 s, never rounded unless asked")
+    func vibrationDurations() throws {
+        #expect(throws: XRCError.invalidArgument("a vibration must be a multiple of 20 ms: 50 ms isn't (40 or 60 ms would be)")) {
+            try XRCVibration(duration: ms(50))
+        }
+        #expect(XRCVibration.playableDuration(nearestTo: ms(50)) == ms(60))
+        #expect(XRCVibration.playableDuration(nearestTo: ms(2010)) == ms(2000))
+        #expect(throws: XRCError.invalidArgument("duration must be between 20 ms and 2 s")) {
+            try XRCVibration(duration: ms(2020))
+        }
+        // The strength only changes the top two bits: 640 ms is 0x1F for every strength.
+        #expect(FreeHapticCodec.bytes(level: XRCVibration.Strength.light.level, milliseconds: 640) == [0x5F])
+        #expect(FreeHapticCodec.bytes(level: XRCVibration.Strength.medium.level, milliseconds: 640) == [0x9F])
+        #expect(FreeHapticCodec.bytes(level: XRCVibration.Strength.strong.level, milliseconds: 640) == [0xDF])
+    }
+
     // MARK: Codecs
 
     @Test("Free Haptic check: 1–50 bytes, never 0, strength 0 only with silent pauses")

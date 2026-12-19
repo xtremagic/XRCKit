@@ -3,11 +3,12 @@ import Testing
 @testable import XRCKit
 
 /// Turn recognition and relative rotation on scripted readings, about 20 of each sensor per second like a
-/// real remote, with a gyroscope offset at rest like the one measured on a real XRC.
+/// real remote, with a synthetic gyroscope offset at rest of several degrees per second.
 @Suite("Turns")
 struct TurnTests {
-    /// The offset a real XRC's gyroscope read at rest, °/s, in the remote's axes.
-    static let offset = XRCMotionVector(x: 2.5, y: -7.8, z: -2.6)
+    /// A synthetic gyroscope offset at rest, °/s, in the remote's axes: several degrees per second, as MEMS
+    /// gyroscopes typically show.
+    static let offset = XRCMotionVector(x: -5.5, y: 6.0, z: -3.0)
     static let interval = 0.05
 
     /// Readings of a remote lying face up: `rate(t)` is its rotation speed around the vertical, °/s, positive
@@ -124,7 +125,7 @@ struct TurnTests {
         #expect(abs(tracker.angle - 90) < 1.5)
         #expect(tracker.isStill)
         #expect(tracker.interruptions == 0)
-        // Without the offset, the same readings drift by more than 2.6 °/s.
+        // Without the offset, the same readings drift by 3 °/s.
         #expect(uncompensated > 90 + 150)
     }
 

@@ -89,6 +89,40 @@ struct MaintenanceRulesTests {
         await #expect(throws: XRCError.busy) { try await first.remote.beginMaintenanceSession() }
     }
 
+    @Test("A motion stream waiting for another XRCRemote's session starts when that session ends")
+    func motionWaitsForAnotherRemotesSession() async throws {
+        let world = SimulatedWorld()
+        let a = world.add("XRC-0001", firmware: .legacy212)
+        let first = Harness(world: world)
+        let second = Harness(world: world)
+        try await first.select(a)
+        try await second.select(a)
+        let session = try await first.remote.beginMaintenanceSession()
+        let readings = StreamRecorder(second.remote.motion.accelerations())
+        await second.settle()
+        #expect(second.remote.motion.accelerometerState == .waiting)
+        #expect(!second.central.isNotifying(GATT.accelerometer, on: a.id))
+        #expect(XRCMaintenanceSession.waitingMotionCount(on: a.id) == 1)
+        session.end()
+        await second.settle()
+        #expect(second.remote.motion.accelerometerState == .on)
+        #expect(second.central.isNotifying(GATT.accelerometer, on: a.id))
+        #expect(XRCMaintenanceSession.waitingMotionCount(on: a.id) == 0)
+        a.sendAcceleration(x: 0, y: 0, z: 1)
+        await second.settle()
+        #expect(readings.received.count == 1)
+        // A new session of the first remote makes a new stream of the second wait again, and so on.
+        let next = try await first.remote.beginMaintenanceSession()
+        let rates = StreamRecorder(second.remote.motion.rotationRates())
+        await second.settle()
+        #expect(second.remote.motion.gyroscopeState == .waiting)
+        next.end()
+        await second.settle()
+        #expect(second.remote.motion.gyroscopeState == .on)
+        readings.cancel()
+        rates.cancel()
+    }
+
     @Test("Sessions on different remotes are independent")
     func independentRemotes() async throws {
         let world = SimulatedWorld()
@@ -180,6 +214,103 @@ struct MaintenanceRulesTests {
         try await h.remote.vibrate()
     }
 
+    // MARK: Haptic writes already sent
+
+    private func opening(_ remote: XRCRemote) -> Task<Result<XRCMaintenanceSession, XRCError>, Never> {
+        Task { @MainActor in
+            do throws(XRCError) {
+                return .success(try await remote.beginMaintenanceSession())
+            } catch {
+                return .failure(error)
+            }
+        }
+    }
+
+    @Test("Opening waits for a vibration already sent; the playback it started is reported when it returns")
+    func openingWaitsForAVibrationBeingSent() async throws {
+        let (h, a) = try await connected()
+        a.holdsWrites = [GATT.freeHaptic]
+        let vibration = capture { try await h.remote.vibrate(XRCVibration(strength: .strong, duration: .milliseconds(400))) }
+        await h.settle()
+        #expect(a.heldWriteCount == 1)
+        #expect(!h.remote.isVibrating)
+        var returned = false
+        let opening = opening(h.remote)
+        let watcher = Task { @MainActor in _ = await opening.value; returned = true }
+        await h.settle()
+        // Open already: public commands are refused while the write is pending, and the session isn't returned.
+        #expect(!returned)
+        #expect(h.remote.isInMaintenance)
+        await #expect(throws: XRCError.busy) { try await h.remote.showText(XRCScreenText("A")) }
+        a.holdsWrites = []
+        a.releaseHeldWrite()
+        let session = try await opening.value.get()
+        await watcher.value
+        #expect(await vibration.value == nil)
+        // The vibration the remote accepted is known before the caller gets the session.
+        #expect(h.remote.isVibrating)
+        #expect(session.isOpen)
+        session.end()
+    }
+
+    @Test("A pattern whose sequence is being sent when a session opens never plays")
+    func openingStopsAPatternAfterItsSequence() async throws {
+        let (h, a) = try await connected()
+        a.holdsWrites = [GATT.hapticSequence]
+        let pattern = try XRCHapticPattern(effects: [.effect(.strongClick)])
+        let play = capture { try await h.remote.haptics.play(pattern) }
+        await h.settle()
+        let opening = opening(h.remote)
+        await h.settle()
+        a.holdsWrites = []
+        a.releaseHeldWrite()
+        let session = try await opening.value.get()
+        #expect(await play.value == .busy)
+        #expect(!h.remote.isVibrating)
+        #expect(h.central.writes.filter { $0.attribute == GATT.playHaptic }.isEmpty)
+        #expect(h.central.writes.contains { $0.attribute == GATT.hapticSequence })
+        session.end()
+        try await h.remote.haptics.play(pattern)
+    }
+
+    @Test("Opening while a haptic write is pending: cancelled, or ended by the connection")
+    func openingWhileAHapticWriteIsPendingCanFail() async throws {
+        let (h, a) = try await connected()
+        a.holdsWrites = [GATT.freeHaptic]
+        let first = capture { try await h.remote.vibrate() }
+        await h.settle()
+        let cancelled = opening(h.remote)
+        await h.settle()
+        cancelled.cancel()
+        #expect(await cancelled.value.failure == .cancelled)
+        #expect(!h.remote.isInMaintenance)
+
+        let lost = opening(h.remote)
+        await h.settle()
+        a.leaveRange()
+        #expect(await lost.value.failure == .notConnected)
+        #expect(await first.value == .notConnected)
+        #expect(!h.remote.isInMaintenance)
+        #expect(h.remote.haptics.waiterCount == 0)
+    }
+
+    @Test("identify() sends no pulse once a session opened during its name's write")
+    func identifyStopsBeforeItsFirstPulse() async throws {
+        let (h, a) = try await connected()
+        a.holdsWrites = [GATT.screenText]
+        let identify = capture { try await h.remote.identify() }
+        await h.settle()
+        #expect(a.heldWriteCount == 1)
+        // Not a haptic write: the session opens at once.
+        let session = try await h.remote.beginMaintenanceSession()
+        a.holdsWrites = []
+        a.releaseHeldWrite()
+        #expect(await identify.value == .busy)
+        #expect(h.central.writes.filter { $0.attribute == GATT.freeHaptic }.isEmpty)
+        #expect(!h.remote.isVibrating)
+        session.end()
+    }
+
     @Test("A session stops an image transfer at its next packet; the next image starts with a reset")
     func imageTransferStopped() async throws {
         let (h, a) = try await connected()
@@ -256,4 +387,10 @@ struct MaintenanceRulesTests {
         #expect(recorder.events == [.buttonPressed, .buttonReleased])
     }
 
+}
+
+private extension Result {
+    var failure: Failure? {
+        if case .failure(let error) = self { error } else { nil }
+    }
 }

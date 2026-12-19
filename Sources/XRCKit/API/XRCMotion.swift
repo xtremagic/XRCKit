@@ -220,6 +220,13 @@ public final class XRCMotion {
         reconcile(.gyroscope)
     }
 
+    /// A maintenance session of this remote ended with the connection still up: streams that waited for it
+    /// get their notifications.
+    func maintenanceEnded() {
+        reconcile(.accelerometer)
+        reconcile(.gyroscope)
+    }
+
     /// The connection ended: the remote drops its subscriptions with it.
     func connectionEnded() {
         for sensor in [Sensor.accelerometer, .gyroscope] {
@@ -246,6 +253,23 @@ public final class XRCMotion {
             setState(sensor, wanted ? .on : .off)
             return
         }
+        if wanted, remote.isInMaintenance {
+            if !isHeldByMaintenance(sensor) {
+                // The session turned these notifications on: they're shared, and its end leaves them on for
+                // the streams that still need them.
+                mutate(sensor) { $0.applied = true }
+                setState(sensor, .on)
+            } else {
+                // Nothing new is turned on under a maintenance session: the stream waits for its end. This
+                // remote's own session reconciles when it ends (`maintenanceEnded()`), a reconnection does
+                // too; a session opened through another `XRCRemote` of the process is asked to.
+                if remote.maintenance?.isOpen != true {
+                    XRCMaintenanceSession.reconcileAtEnd(of: link.id, self)
+                }
+                setState(sensor, .waiting)
+            }
+            return
+        }
         if !wanted, remote.maintenance?.uses(sensor.attribute) == true {
             // An open maintenance session receives these notifications too: it turns them off when it ends.
             mutate(sensor) { $0.applied = false }
@@ -261,6 +285,11 @@ public final class XRCMotion {
         let teardown = remote.maintenanceTeardown
         Task { [weak self] in
             await teardown?.value
+            // A maintenance session may have opened meanwhile: nothing is turned on under it.
+            if wanted, let self, self.isHeldByMaintenance(sensor) {
+                self.changeDeferred(sensor, token: token)
+                return
+            }
             let result: Result<Void, XRCError>
             do throws(XRCError) {
                 try await central.setNotifications(wanted, for: sensor.attribute, on: id)
@@ -270,6 +299,19 @@ public final class XRCMotion {
             }
             self?.changeEnded(sensor, enabled: wanted, result: result, token: token)
         }
+    }
+
+    /// Whether a maintenance session, open on this remote, keeps the sensor from being turned on.
+    private func isHeldByMaintenance(_ sensor: Sensor) -> Bool {
+        guard let remote, remote.isInMaintenance else { return false }
+        return remote.maintenance?.uses(sensor.attribute) != true
+    }
+
+    /// A change not sent because a session opened before it could be: reconciled again (the stream waits).
+    private func changeDeferred(_ sensor: Sensor, token: UUID) {
+        guard channel(sensor).token == token else { return }
+        mutate(sensor) { $0.isChanging = false }
+        reconcile(sensor)
     }
 
     private func changeEnded(_ sensor: Sensor, enabled: Bool, result: Result<Void, XRCError>, token: UUID) {
@@ -381,7 +423,8 @@ public final class XRCMotion {
 public enum XRCSensorState: Hashable, Sendable, CustomStringConvertible {
     /// No stream needs the sensor: XRCKit doesn't ask the remote for it.
     case off
-    /// A stream needs the sensor; the remote isn't connected. Readings start once it is.
+    /// A stream needs the sensor; the remote isn't connected, or a maintenance session is open on it. Readings
+    /// start once it is connected and no maintenance session is open.
     case waiting
     /// XRCKit is asking the remote for readings.
     case starting
