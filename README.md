@@ -4,7 +4,7 @@ XRCKit is a Swift package for using an **XRC** Bluetooth LE remote in an iOS app
 their remote, stay connected to it, receive its button presses, make it vibrate, show texts and images on
 its screen and follow its motion, including its turns.
 
-> **Status: 0.3.1, a pre-release.** The API may change before 1.0. XRCKit works with remotes running
+> **Status: 0.4.0, a pre-release.** The API may change before 1.0. XRCKit works with remotes running
 > firmware 2.1.x (2.1.2 is the reference) and with the 2.2 protocol, which no firmware implements yet; see
 > `device` for what the connected remote offers. Only part of XRCKit has been checked on a real remote so
 > far (see [Firmware Compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md)); the rest is
@@ -44,6 +44,12 @@ its screen and follow its motion, including its turns.
 - **XRCKitTesting**, a separate product: virtual remotes that run XRCKit's real engine, to develop, test,
   preview and demo an app without a remote, Bluetooth or permission, with a virtual clock for
   deterministic tests.
+- **XRCKitUI**, an optional product (iOS 18 or later): a ready-made SwiftUI interface for a remote, in
+  five tabs (Remote, Live Events, Haptics, Screen, Motion) with an event log, the interface of the example
+  app. Motion includes a 3D figure of the remote and **Rotation Lab** (experimental), to measure rotation angles and
+  explore turn detection without writing code; Screen, the 52 playing cards and a **Drawing** canvas with
+  Auto Send; Haptics, **Loop** with an interval. Your app can add its own toolbar item, Remote sections and
+  log entries.
 
 ## Requirements
 
@@ -57,10 +63,13 @@ Add the package to your app with Swift Package Manager:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.3.1")),
+    .package(url: "https://github.com/xtremagic/XRCKit.git", .upToNextMinor(from: "0.4.0")),
 ],
 targets: [
-    .target(name: "MyApp", dependencies: ["XRCKit"]),
+    .target(name: "MyApp", dependencies: [
+        "XRCKit",
+        .product(name: "XRCKitUI", package: "XRCKit"),        // optional: the ready-made interface
+    ]),
     .testTarget(name: "MyAppTests", dependencies: [
         "MyApp",
         .product(name: "XRCKitTesting", package: "XRCKit"),   // virtual remotes, for tests only
@@ -68,16 +77,19 @@ targets: [
 ]
 ```
 
-XRCKitTesting depends on XRCKit, never the reverse: an app that links only XRCKit contains no
-simulation code.
+Only `XRCKit` is required. XRCKitUI is optional: add it only if you want the ready-made interface
+(`import XRCKitUI`, then show `XRCDashboard`; see [the dashboard](Sources/XRCKitUI/XRCKitUI.docc/XRCKitUI.md)).
+It needs iOS 18 or later and is empty on other platforms. XRCKitTesting and XRCKitUI depend on XRCKit only,
+never the reverse: an app that links only XRCKit contains no simulation code and no interface. XRCKitUI
+doesn't depend on XRCKitTesting.
 
-Before 1.0, a minor version may break the API: `.upToNextMinor` keeps your app on 0.3.x.
+Before 1.0, a minor version may break the API: `.upToNextMinor` keeps your app on 0.4.x.
 
 ## Versions
 
 Three version numbers are independent:
 
-- **XRCKit**, this package: Semantic Versioning, tags `vX.Y.Z`; this release is 0.3.1. Changes are listed
+- **XRCKit**, this package: Semantic Versioning, tags `vX.Y.Z`; this release is 0.4.0. Changes are listed
   in [CHANGELOG.md](CHANGELOG.md).
 - **The remote's firmware**: 2.1.x today, and the 2.2 protocol. XRCKit reads it at each connection
   (`device.firmwareVersion`, `device.support`); see
@@ -200,6 +212,29 @@ for await turn in remote.motion.turns() {                       // experimental:
 Turn recognition is experimental: its thresholds come from one calibration on one remote. See
 [Detecting turns](Sources/XRCKit/XRCKit.docc/DetectingTurns.md).
 
+### Ready-made interface
+
+With the optional XRCKitUI product, one view shows the whole dashboard:
+
+```swift
+import SwiftUI
+import XRCKit
+import XRCKitUI
+
+@main
+struct MyApp: App {
+    @State private var model = XRCDashboardModel(remote: XRCRemote())
+
+    var body: some Scene {
+        WindowGroup {
+            XRCDashboard(model: model)   // Remote, Live Events, Haptics, Screen, Motion, and the log
+        }
+    }
+}
+```
+
+See [the dashboard](Sources/XRCKitUI/XRCKitUI.docc/XRCKitUI.md) to add your app's own features to it.
+
 ## Documentation
 
 - [Getting Started](Sources/XRCKit/XRCKit.docc/GettingStarted.md): setup, Info.plist, selection.
@@ -220,17 +255,19 @@ Turn recognition is experimental: its thresholds come from one calibration on on
 - XRCKitTesting: [Quick start](Sources/XRCKitTesting/XRCKitTesting.docc/QuickStart.md),
   [Testing with virtual remotes](Sources/XRCKitTesting/XRCKitTesting.docc/TestingWithVirtualRemotes.md)
   (fifteen examples), [What a virtual remote reproduces](Sources/XRCKitTesting/XRCKitTesting.docc/SimulationFidelity.md).
-- The API reference is two DocC catalogs, XRCKit and XRCKitTesting: in Xcode, choose
+- XRCKitUI: [The dashboard](Sources/XRCKitUI/XRCKitUI.docc/XRCKitUI.md): showing it, the tab in use,
+  adding the app's own features, connection settings, the Motion figure, Rotation Lab, drawing, Loop.
+- The API reference is three DocC catalogs, XRCKit, XRCKitTesting and XRCKitUI: in Xcode, choose
   **Product > Build Documentation**.
 
 ## Example app
 
 [`Examples/XRCDemo`](Examples/XRCDemo/README.md) is an iOS app built on XRCKit's public API: choosing and
 connecting a remote, live events, the event log, haptics (vibrations, patterns, effects, a pattern editor)
-and `identify()`, screen texts and images, motion and turns. Its **Virtual Remote** mode runs on the iOS
-Simulator, without hardware or Bluetooth: a panel plays the remote's button, magnet, taps, orientation and
-range, and shows its screen and vibrations. Open `Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package
-from this repository.
+and `identify()`, screen texts and images, motion and turns. Its interface is XRCKitUI's `XRCDashboard`;
+the app adds its **Virtual Remote** mode, which runs on the iOS Simulator, without hardware or Bluetooth: a
+panel plays the remote's button, magnet, taps, orientation and range, and shows its screen and vibrations.
+Open `Examples/XRCDemo/XRCDemo.xcodeproj`; it uses the package from this repository.
 
 ## Building and testing
 
@@ -239,7 +276,7 @@ swift build
 swift test        # runs on the Mac, with a simulated Bluetooth environment
 ```
 
-On an iOS Simulator:
+On an iOS Simulator (also runs XRCKitUI's tests, which exist only on iOS):
 
 ```sh
 xcodebuild test -scheme XRCKit-Package \

@@ -4,15 +4,113 @@ All notable changes to XRCKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes.
 
-## [Unreleased]
+## [0.4.0] — 2026-12-19
 
-No change to the package.
+A feature release, compatible with 0.3.x: no change to the public API of XRCKit and XRCKitTesting, and a
+new optional product, XRCKitUI. Update with `.upToNextMinor(from: "0.4.0")`; apps that use
+`.upToNextMinor(from: "0.3.0")` or `"0.3.1"` stay on 0.3.x until they change their requirement.
+
+Tested on the Mac and on the iOS Simulator with virtual remotes. On a real remote (firmware 2.1.2, an iPhone
+with iOS 18): the dashboard's five tabs, in an app built on XRCKitUI.
+
+### Added
+
+- **XRCKitUI**, a new optional library product (iOS 18 or later; empty on other platforms): the example
+  app's SwiftUI interface, made reusable for any app. `XRCDashboard` shows a remote in five tabs (Remote,
+  Live Events, Haptics, Screen, Motion) with the event log, from an `XRCDashboardModel` that owns the
+  remote's event stream and logs its state. An app can add one toolbar item to every tab and sections to
+  the Remote tab, follow the events Live Events records (`onEvent`), add its own log entries
+  (`addLogEntry`), reserve the remote for an operation of its own (`exclusiveOperation`: every command,
+  connection change and sensor start of the dashboard is refused and its control disabled until it ends),
+  say when its own screen covers the dashboard (`isCovered`), hand the remote and the log over to a new
+  model (`close()`, `continuing:`), and show Auto Connect and Release in Background settings
+  (`XRCDashboardSettings`, with an optional note). A remote of XRCKitTesting's simulator is recognized as
+  virtual without being declared. XRCKitUI depends on XRCKit only; XRCKit doesn't depend on it, and an app
+  that links only XRCKit contains none of it. See XRCKitUI's documentation.
+- What XRCKitUI's dashboard adds to XRCDemo 0.3.x's interface (connection management, Live Events, the
+  haptic effect library, the pattern editor, predefined patterns, screen texts and images, motion values,
+  charts and turns, the log):
+  - **Screen › Drawing**, a third choice beside Text and Image: a PencilKit canvas with the screen's 2:1
+    ratio (finger or Apple Pencil), pen, eraser, line width, Undo, Redo, Invert, Clear Drawing (local only,
+    never the remote's screen), the exact 128 × 64 preview from XRCKit's image conversion, Send Drawing and
+    **Auto Send** (off by default): the drawing is sent once each stroke ends, and after Undo and Redo, never
+    during a stroke, through XRCKit's screen queue (one image written, the newest one waiting, an image equal
+    to the remote's last one never sent again). Turning it on, opening Drawing, loading the saved drawing,
+    Clear Drawing, Invert and a reconnection send nothing; it turns off when Drawing is left, in the
+    background, on a disconnection or an exclusive operation, and never turns on by itself. The drawing is
+    kept in `Application Support/ScreenDrawing.json`, saved a second after the last change; an unreadable
+    file is moved aside, never overwritten.
+  - **Screen › Image** draws any of the 52 playing cards (Rank and Suit pickers); the Ace of Spades is
+    unchanged.
+  - **Haptics › Repeat**: Loop and Interval (200 ms to 10 s) for vibrations, effects, ready-made patterns and
+    the pattern editor. Each repetition starts Interval after the reported end of the previous play, never
+    during it; a bar on every Haptics screen shows the play count and Stop. The loop stops with Stop, another
+    play, an error, a disconnection, an exclusive operation or when Haptics is left; it never restarts by
+    itself. A vibration already accepted finishes on the remote.
+  - Effect names read `21 · Medium Click 1 (100%)`. **Open in Editor** (formerly Edit Copy) opens a copy of a
+    ready-made pattern in the pattern editor and asks before replacing your own steps. Add Pause appears
+    among vibration steps only on remotes that can pause between them. A vibration's rows read Vibration,
+    End pulse and Expected total; after it plays, the time is labelled as timed on the device, next to the
+    expected length.
+  - The Motion tab shows a 3D figure of the remote that combines the gyroscope and the accelerometer, so it
+    follows turns on a table as well as tilts. Turns are relative (no compass): the gyroscope's offset is
+    measured while the remote is still, and **Reset Orientation** sets the reference again. The figure is
+    seen from the front with no added turn: lying flat after Reset Orientation, it points straight up the
+    screen.
+  - Motion shows what the sensors are doing before the figure can be trusted: Initializing… until the first
+    readings arrive, Calibrating… only while the gyroscope's offset is really being measured (with Keep the
+    remote still. if that lasts), then the usual values; nothing spins while disconnected or paused. When no
+    reading arrives within 2 s of a sensor starting, it says No accelerometer (or gyroscope) data received.,
+    and recovers by itself at the first reading. Turning the accelerometer off and on while the gyroscope
+    stays on keeps the gyroscope's offset; any new connection, another remote, a gap in the gyroscope's
+    readings or turning it off measures it again.
+  - **Experimental:** **Rotation Lab** in the Motion tab, in every build: a dial with the angle turned since
+    Reset, Still/Moving, and the turns recognized with a choice of preset (direction, quarter, half or other,
+    estimated angle, duration, counts), to explore rotation measurement without writing code. It uses
+    the figure's estimator and `XRCTurnDetector`; while it is shown, Motion's own work pauses and its
+    switches are kept.
+  - In Core Bluetooth selection mode, Choose Remote opens a list of nearby remotes, strongest first, with
+    the one whose button is held marked.
+  - Only the tab in use works: a hidden tab, the app in the background or a dashboard covered by the app's
+    own screen records no events, runs no sensor and animates nothing. Settings, selections and results
+    stay, and the tab picks up at once when shown again. Live Events' stream is open only while that tab is
+    shown: events that happen elsewhere are never recorded nor replayed, and `onEvent` is called only for the
+    events Live Events records. Coming back to Motion measures the gyroscope's offset again and takes the
+    current heading as the reference.
+  - The Motion tab does much less work while shown: its charts and values are redrawn at most 10 times per
+    second, a value only when its text changes, and the figure redraws alone. Every reading is still kept
+    and reaches the figure; switches, Reset Orientation, the position, Still and Calibrating… show at once.
+  - Shorter texts on every tab; Live Events' Reset sits just before the app's toolbar item.
+
+### Changed
+
+- Documentation: `XRCHapticPlayback.startedAt` and `endedAt` say what they time (the device's reception of
+  the remote's answers, Bluetooth delays included), and Using Haptics says that firmware 2.1.x adds its
+  20 ms end pulse once, after the last vibration step, never after library effects. Tests lock vibration
+  encoding and expected durations.
+
+### Fixed
+
+- Maintenance channel (`@_spi(XRCMaintenance)`, not part of the API): a motion stream started while a
+  maintenance session is open no longer turns its sensor on under the session, including one asked for just
+  before the session opened. Its state is `waiting` until the session ends (`end()` or release, with the
+  connection still up), even when another `XRCRemote` of the process opened it, or until the next
+  connection. Streams already running keep their notifications.
+- Maintenance channel: opening a session waits for a vibration write already sent (at most 10 seconds) and
+  refuses every command from its start, so a vibration the remote accepted is visible in
+  `haptics.isPlaying`.
+- `identify()` no longer sends its first pulse when a maintenance session opened while the remote's name
+  was being written to its screen.
 
 ### Example app
 
-- XRCDemo no longer contains its Debug-only rotation tools (Rotation Lab, Motion Recorder and Guided
-  Calibration), which served the calibration of turn recognition for 0.3.0. Its Motion tab keeps turn
-  recognition through the public `XRCMotion.turns(settings:)`, and every other tab is unchanged.
+- XRCDemo's interface moved into XRCKitUI (changes listed above): the app now shows `XRCDashboard` and
+  keeps its Virtual Remote mode, its Mode section and its settings (same stored keys). Its tests of the
+  interface's models moved to XRCKitUI's tests. The Virtual Remote panel can also make a quarter turn
+  either way, lying face up.
+- XRCDemo no longer contains its Debug-only rotation tools (Motion Recorder, Guided Calibration and the
+  Debug Rotation Lab). Rotation Lab is now XRCKitUI's, in the Motion tab of every build; turn recognition
+  goes through the public `XRCMotion.turns(settings:)` and `XRCTurnDetector`.
 
 ## [0.3.1] — 2026-12-18
 
