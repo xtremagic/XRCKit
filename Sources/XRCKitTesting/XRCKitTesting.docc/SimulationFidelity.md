@@ -72,7 +72,6 @@ simulator.clearHistory()
   ``XRCSimulator/pickerResponse`` and never refuses to open.
 - Behaviors of the firmware not visible in its source, such as the motor's real response time or the
   sensor's real noise.
-- Firmware updates: they are not simulated.
 - Where the simulation shares code with XRCKit: the virtual screen reads image pixels with
   `XRCScreenImage`, checked against hand-written reference images; everything the remote sends and
   decodes is written separately from the firmware's source, and checked against XRCKit's codecs.
