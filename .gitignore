@@ -1,0 +1,30 @@
+# System
+.DS_Store
+
+# Swift Package Manager and Xcode
+.build/
+.swiftpm/
+/Packages/
+DerivedData/
+build/
+xcuserdata/
+*.xcuserstate
+*.xcresult
+
+# Logs, temporary files, backups
+*.log
+*.tmp
+*.bak
+*.orig
+
+# Secrets
+.env*
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+
+# Example app: local signing settings (team, bundle identifier)
+Examples/*/Config/Signing.local.xcconfig
