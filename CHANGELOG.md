@@ -6,50 +6,26 @@ All notable changes to XRCKit are documented here. The format follows
 
 ## 0.5.0 — 2026-12-20
 
-The first release of XRCKit's new public history. Earlier versions (0.2.0, 0.3.0, 0.3.1 and 0.4.0) are no
-longer published: apps that depend on them must move to 0.5.0, with `.upToNextMinor(from: "0.5.0")` or an
-exact 0.5.0. Their changes are summarized under [Earlier versions](#earlier-versions).
+The public API of XRCKit, XRCKitUI and XRCKitTesting is the same as in 0.4.0. An app that uses only the
+public API builds and behaves as before.
 
-The public API of XRCKit, XRCKitTesting and XRCKitUI is the same as in 0.4.0: an app that uses only the
-public API builds and behaves as before. Checked with `swift package diagnose-api-breaking-changes` against
-0.4.0, which reports only the removals listed below, none of them public.
+### Compatibility
 
-Tested on the Mac and on the iOS Simulator with virtual remotes; the example app builds in Debug and
-Release. This release wasn't checked again on a real remote: it only removes code that the public API
-didn't use.
-
-### Removed
-
-- **Breaking for code that imported the SPI:** the maintenance SPI, `@_spi(XRCMaintenance)`:
-  `XRCRemote.beginMaintenanceSession()` and `XRCMaintenanceSession`, which gave raw access to the
-  characteristics of a connected remote. It was never part of XRCKit's public API (undocumented, outside
-  Semantic Versioning, not a security boundary), and no replacement is offered. Code that imported XRCKit
-  with `@_spi(XRCMaintenance)` no longer builds. An app that needs the remote to itself for a while lets go
-  of it with `pause()` and takes it back with `resume()`; XRCKitUI's dashboard stays out of the way
-  meanwhile with `exclusiveOperation`.
-- What existed only for that SPI, inside the engine: commands refused with `XRCError.busy` and motion
-  streams held back while a session was open, and the notifications shared with it. Public commands,
-  events, motion streams and their states behave as before.
-- XRCKitTesting: `XRCVirtualRemote.extraWriteHandler` and `XRCVirtualRemote.onLinkEnded`, two `package`
-  hooks used only by XRCKit's own tests of that SPI. They were never visible outside this package.
+- Earlier versions (0.2.0 to 0.4.0) are no longer available. Depend on 0.5.0:
+  `.upToNextMinor(from: "0.5.0")` or an exact 0.5.0.
+- Removed an undocumented SPI, `@_spi(XRCMaintenance)`, which was never part of the public API. Code that
+  imported it no longer builds. To take the remote over for a while, use `pause()` and `resume()`; XRCKitUI's
+  dashboard steps aside meanwhile with `exclusiveOperation`.
+- XRCKitTesting: removed two `package` hooks used only by XRCKit's own tests. They were never visible
+  outside the package.
 
 ### Changed
 
-- Documentation: `XRCError.busy` is no longer described as "the remote is reserved for another operation"
-  (`vibrate(_:)`, `haptics.play(_:)`, `screen.show(_:)`, *Using Screen Images*).
-- Tests: the dashboard's tests of `exclusiveOperation` take the remote over with `pause()` and `resume()`;
-  a test of motion streams across `pause()` and `resume()` is added. The client package fixture checks the
-  public API only.
-
-### Security
-
-- Nothing in this release changes what the remote's firmware accepts. See
-  [Firmware Compatibility](Sources/XRCKit/XRCKit.docc/FirmwareCompatibility.md): firmware 2.1.x accepts
-  unsigned firmware updates, and `isUpdateRecommended` is true on it.
+- New README and example app guide, with screenshots of XRCDemo.
 
 ## Earlier versions
 
-A summary of the versions published before 0.5.0. They are no longer available.
+A summary of earlier versions. They are no longer available.
 
 ### 0.4.0 — 2026-12-19
 
