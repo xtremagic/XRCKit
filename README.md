@@ -1,6 +1,10 @@
-# XRCKit
+<p align="center">
+  <img src="Documentation/Assets/xrckit-icon.png" width="128" height="128" alt="XRCKit icon">
+</p>
 
-A Swift SDK for connecting to the XRC remote over Bluetooth: events, haptics, screen and motion, from SwiftUI or UIKit.
+<h1 align="center">XRCKit</h1>
+
+<p align="center">A Swift SDK for connecting to the XRC remote over Bluetooth:<br>events, haptics, screen and motion, from SwiftUI or UIKit.</p>
 
 <p align="center">
   <a href="Documentation/Screenshots/remote.webp"><img src="Documentation/Screenshots/remote.webp" width="18.5%" alt="Remote tab: the connected XRC remote and its connection controls"></a>

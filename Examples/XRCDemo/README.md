@@ -1,6 +1,10 @@
-# XRCDemo
+<p align="center">
+  <img src="../../Documentation/Assets/xrckit-icon.png" width="128" height="128" alt="XRCDemo icon">
+</p>
 
-The example app of [XRCKit](../../README.md). It shows every feature of the SDK, with a physical XRC remote or a virtual one.
+<h1 align="center">XRCDemo</h1>
+
+<p align="center">The example app of <a href="../../README.md">XRCKit</a>.<br>Every feature of the SDK, with a physical XRC remote or a virtual one.</p>
 
 ### Connection & Interaction
 
